@@ -1,12 +1,23 @@
-pandas>=2.0
-numpy
-scipy
-matplotlib
-reportlab
-openpyxl
-streamlit>=1.37
-altair>=5
-pytest
-openai
-python-dotenv
-brotli>=1.2.0
+# Tested with Python 3.12 (GitHub Actions) and 3.13 (Windows 11).
+# Install with:  python -m pip install -r requirements.txt
+
+# Data processing and analysis
+pandas==3.1.0
+numpy==2.5.4
+scipy==1.18.1
+scikit-learn==1.9.1
+openpyxl==3.1.5
+
+# Dashboard, charts and PDF report
+streamlit==1.66.1
+altair==6.3.0
+matplotlib==3.11.2
+reportlab==5.1.0
+brotli==1.2.1
+
+# Optional AI feedback (only used when a key is set in .env)
+openai==3.49.0
+python-dotenv==1.2.4
+
+# Tests
+pytest==9.2.0
