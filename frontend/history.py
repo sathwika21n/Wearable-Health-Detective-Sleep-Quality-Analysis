@@ -31,6 +31,7 @@ STATUS_NAMES = {
     "missing": "Measurement missing",
 }
 SUMMARY_NIGHTS = 7
+DEFAULT_RANGE_NIGHTS = 30  # recorded nights shown by default, ending at the selected night
 MAX_SUMMARY_METRICS = 3
 
 
@@ -145,9 +146,17 @@ def recent_nights_summary(
 
     flagged = rows.loc[rows["status"].eq("change")].groupby("metric")["night"].nunique().sort_values(ascending=False)
     compared_nights = rows.loc[rows["status"].isin({"normal", "change"}), "night"].nunique()
-    missing_nights = rows.loc[rows["status"].eq("missing"), "night"].nunique()
+    # Missing data and baseline eligibility are separate questions: a measurement can
+    # be missing on a night that also had too little history ("insufficient_history"
+    # is assigned before the observed value is checked), so count each on its own.
+    observed = pd.to_numeric(rows["observed_value"], errors="coerce") if "observed_value" in rows else pd.Series(
+        float("nan"), index=rows.index)
+    is_missing = rows["status"].eq("missing") | observed.isna()
+    missing_nights = rows.loc[is_missing, "night"].nunique()
     statuses_by_night = rows.groupby("night")["status"].agg(set)
     short_nights = int(statuses_by_night.apply(lambda found: found == {"insufficient_history"}).sum())
+    has_short = rows["status"].eq("insufficient_history").any()
+    has_missing_status = rows["status"].eq("missing").any()
 
     details = []
     for metric, times in flagged.head(MAX_SUMMARY_METRICS).items():
@@ -160,8 +169,15 @@ def recent_nights_summary(
         details.append(f"Some measurements were missing on {missing_nights} night{'s' if missing_nights != 1 else ''}.")
 
     if flagged.empty:
-        headline = (f"Over {span}, nothing was flagged compared with {compared_with}."
-                    if compared_nights else f"Over {span}, there wasn't enough history to compare yet.")
+        if compared_nights:
+            headline = f"Over {span}, nothing was flagged compared with {compared_with}."
+        elif has_short and not has_missing_status:
+            headline = f"Over {span}, there wasn't enough history to compare yet."
+        elif has_missing_status and not has_short:
+            headline = f"Over {span}, nothing could be compared because the measurements were missing."
+        else:
+            headline = (f"Over {span}, nothing could be compared: some nights didn't have enough history "
+                        "and some measurements were missing.")
     else:
         repeated = [label_for(m) for m, times in flagged.items() if times > 1]
         if repeated:
@@ -171,6 +187,14 @@ def recent_nights_summary(
             headline = (f"Over {span}, {len(flagged)} measurement{'s' if len(flagged) != 1 else ''} "
                         f"stood out on one night each compared with {compared_with}.")
     return NightSummary(headline=headline, details=details)
+
+
+def default_start(nights: pd.Series, end, count: int = DEFAULT_RANGE_NIGHTS):
+    """Start date covering the last `count` recorded nights up to `end` (not calendar days)."""
+    recorded = sorted({night for night in pd.to_datetime(nights).dt.date if night <= end})
+    if not recorded:
+        return end
+    return recorded[-count:][0]
 
 
 def show_history(
@@ -196,7 +220,7 @@ def show_history(
     metrics = list(dict.fromkeys(participant_rows["metric"].astype(str)))
     first, last = nights.min().date(), nights.max().date()
     end_default = pd.Timestamp(selected_night).date() if selected_night else last
-    start_default = max(first, (pd.Timestamp(end_default) - pd.Timedelta(days=29)).date())
+    start_default = default_start(nights, end_default)
 
     st.markdown("### History")
     controls = st.columns([2, 3])
@@ -207,7 +231,9 @@ def show_history(
         key="history_metric",
     )
     picked = controls[1].date_input(
-        "Nights", value=(start_default, end_default), min_value=first, max_value=last, key="history_range",
+        "Nights", value=(start_default, end_default), min_value=first, max_value=last,
+        # A new participant, window or night starts a fresh range ending at that night.
+        key=f"history_range_{participant}_{window}_{end_default}",
     )
     start, end = (picked if isinstance(picked, (list, tuple)) and len(picked) == 2 else (start_default, end_default))
 

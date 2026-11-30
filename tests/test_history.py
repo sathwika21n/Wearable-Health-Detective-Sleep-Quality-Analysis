@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frontend"))
 
-from history import history_rows, recent_nights_summary, threshold_band, trend_chart  # noqa: E402
+from history import default_start, history_rows, recent_nights_summary, threshold_band, trend_chart  # noqa: E402
 
 
 def row(night, metric="total_sleep_min", status="normal", observed=420.0, baseline=410.0, std=10.0,
@@ -114,3 +114,58 @@ def test_summary_headline_variants(statuses, expected):
 def test_summary_with_no_nights():
     data = pd.DataFrame([row("2026-01-05")])
     assert recent_nights_summary(data, "par_1", "7_days", "2026-01-01").headline == "No nights to summarize yet."
+
+
+# ---------------------------------------------------------
+# From the #94 reviews (Youngjun, Copilot)
+# ---------------------------------------------------------
+
+def test_default_range_is_the_last_30_recorded_nights_not_30_calendar_days():
+    # 40 nights recorded every other day: 30 calendar days would only hold 15 of them.
+    recorded = pd.Series(pd.to_datetime([(pd.Timestamp("2026-01-01") + pd.Timedelta(days=2 * i)) for i in range(40)]))
+    end = recorded.iloc[-1].date()
+    start = default_start(recorded, end)
+    assert start == recorded.iloc[10].date()
+    assert sum(start <= night.date() <= end for night in recorded) == 30
+
+
+def test_default_range_uses_every_night_when_there_are_fewer_than_30():
+    recorded = pd.Series(pd.to_datetime(nights(5)))
+    assert default_start(recorded, recorded.iloc[-1].date()) == recorded.iloc[0].date()
+
+
+def test_default_range_ends_at_the_selected_night():
+    recorded = pd.Series(pd.to_datetime(nights(60)))
+    end = recorded.iloc[39].date()
+    assert default_start(recorded, end) == recorded.iloc[10].date()
+
+
+def test_all_missing_measurements_are_not_called_short_history():
+    data = pd.DataFrame([row(d, status="missing", observed=None) for d in nights(3)])
+    summary = recent_nights_summary(data, "par_1", "7_days", nights(3)[-1], LABELS)
+    assert summary.headline == "Over your last 3 nights, nothing could be compared because the measurements were missing."
+    assert "Some measurements were missing on 3 nights." in summary.details
+    assert not any("enough earlier nights" in line for line in summary.details)
+
+
+def test_missing_values_on_short_history_nights_are_still_counted_as_missing():
+    # The builder marks short history before checking the value, so a missing value
+    # can carry status insufficient_history.
+    days = nights(3)
+    data = pd.DataFrame([
+        row(days[0], status="insufficient_history", observed=None),
+        row(days[1], status="insufficient_history"),
+        row(days[2], status="insufficient_history", observed=None),
+    ])
+    summary = recent_nights_summary(data, "par_1", "7_days", days[-1], LABELS)
+    assert summary.headline == "Over your last 3 nights, there wasn't enough history to compare yet."
+    assert "3 of these nights didn't have enough earlier nights to compare yet." in summary.details
+    assert "Some measurements were missing on 2 nights." in summary.details
+
+
+def test_mixed_short_history_and_missing_data_says_both():
+    days = nights(2)
+    data = pd.DataFrame([row(days[0], status="insufficient_history"), row(days[1], status="missing", observed=None)])
+    summary = recent_nights_summary(data, "par_1", "7_days", days[-1], LABELS)
+    assert summary.headline == ("Over your last 2 nights, nothing could be compared: some nights didn't have "
+                                "enough history and some measurements were missing.")
