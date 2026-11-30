@@ -9,6 +9,11 @@ Writes two CSVs:
     outputs/pre_waking_hr_rise.csv     one row per awakening
     outputs/pre_waking_hr_nightly.csv  one row per participant-night
 
+Heart-rate samples are only taken from the awakening's own sleep window (rows
+with the same sleep_start_utc, split again wherever samples are more than 5
+minutes apart), so a nap or an earlier sleep on the same date, or the night
+before, can't fill in a missing sample.
+
 Limitation: heart rate and sleep stages are sampled every 5 minutes, so the rise
 start is only known to the nearest 5 minutes, and the last sample before waking is
 up to 5 minutes before the actual wake time. Heart-rate readings of 0 are sensor
@@ -37,17 +42,46 @@ OFFSETS_MIN = [30, 25, 20, 15, 10, 5]  # minutes before waking, oldest first
 DEFAULT_RISE_THRESHOLD_BPM = 3.0  # how far above sleeping HR counts as "risen"
 MIN_SAMPLES = 3  # samples needed in the 30-minute window to judge a rise
 
+AWAKENING_COLUMNS = [
+    "participant_id", "night_date", "awakening_time_utc", "awakening_number", "is_final_wake",
+    "night_sleeping_hr_bpm", *[f"hr_minus_{m}m" for m in OFFSETS_MIN],
+    "samples_in_window", "hr_5min_before", "rise_vs_sleeping_bpm", "rise_vs_30min_before_bpm",
+    "rise_start_min_before", "status",
+]
+NIGHTLY_COLUMNS = [
+    "participant_id", "night_date", "awakenings", "awakenings_judged", "awakenings_with_rise",
+    "mean_rise_vs_sleeping_bpm", "max_rise_vs_sleeping_bpm", "median_rise_start_min_before",
+    "final_wake_status", "final_wake_rise_vs_sleeping_bpm", "final_wake_rise_start_min_before",
+]
+
 
 def prepare_signals(frame: pd.DataFrame) -> pd.DataFrame:
-    """Clean one participant's aligned rows: lower-case stages, 0 bpm as missing."""
-    signals = frame[["date", "datetime_utc", "hypnogram_class", "heart_rate"]].copy()
+    """Clean one participant's aligned rows: lower-case stages, 0 bpm as missing.
+
+    Also numbers each row's sleep window within its date (``sleep_window``): a new
+    window starts at a new sleep_start_utc, or wherever consecutive samples are more
+    than 5 minutes apart.
+    """
+    columns = ["date", "datetime_utc", "hypnogram_class", "heart_rate"]
+    if "sleep_start_utc" in frame.columns:
+        columns.append("sleep_start_utc")
+    signals = frame[columns].copy()
     signals["date"] = pd.to_datetime(signals["date"], errors="coerce").dt.strftime("%Y-%m-%d")
     signals["datetime_utc"] = pd.to_datetime(signals["datetime_utc"], errors="coerce")
     signals["stage"] = signals["hypnogram_class"].astype("string").str.strip().str.lower()
     heart_rate = pd.to_numeric(signals["heart_rate"], errors="coerce")
     signals["heart_rate"] = heart_rate.where(heart_rate > 0)
     signals = signals.dropna(subset=["date", "datetime_utc"])
-    return signals.sort_values("datetime_utc").reset_index(drop=True)
+    signals = signals.sort_values(["date", "datetime_utc"]).reset_index(drop=True)
+
+    same_date = signals["date"].eq(signals["date"].shift())
+    starts_new = ~same_date | signals["datetime_utc"].diff().ne(EPOCH)
+    if "sleep_start_utc" in signals.columns:
+        sleep_start = signals["sleep_start_utc"].astype("string").fillna("")
+        starts_new |= sleep_start.ne(sleep_start.shift())
+        signals = signals.drop(columns="sleep_start_utc")
+    signals["sleep_window"] = starts_new.astype(int).groupby(signals["date"]).cumsum()
+    return signals
 
 
 def night_sleeping_hr(night: pd.DataFrame) -> float | None:
@@ -105,12 +139,18 @@ def rise_metrics(window: dict[int, float | None], sleeping_hr: float | None,
 def awakening_rows(participant_id: str, signals: pd.DataFrame,
                    threshold_bpm: float = DEFAULT_RISE_THRESHOLD_BPM) -> list[dict]:
     rows = []
-    by_time = signals.set_index("datetime_utc")["heart_rate"]
-    by_time = by_time[~by_time.index.duplicated(keep="first")]
+    if "sleep_window" not in signals.columns:
+        signals = signals.assign(sleep_window=1)
     for night_date, night in signals.groupby("date", sort=True):
         sleeping_hr = night_sleeping_hr(night)
-        times = awakening_times(night)
-        for order, wake_time in enumerate(times, start=1):
+        # Each awakening looks up heart rate only inside its own sleep window.
+        found = []
+        for _, sleep_window in night.groupby("sleep_window", sort=True):
+            by_time = sleep_window.set_index("datetime_utc")["heart_rate"]
+            by_time = by_time[~by_time.index.duplicated(keep="first")]
+            found += [(wake_time, by_time) for wake_time in awakening_times(sleep_window)]
+        found.sort(key=lambda item: item[0])
+        for order, (wake_time, by_time) in enumerate(found, start=1):
             window = {}
             for minutes in OFFSETS_MIN:
                 value = by_time.get(wake_time - pd.Timedelta(minutes=minutes))
@@ -120,7 +160,7 @@ def awakening_rows(participant_id: str, signals: pd.DataFrame,
                 "night_date": night_date,
                 "awakening_time_utc": wake_time,
                 "awakening_number": order,
-                "is_final_wake": order == len(times),
+                "is_final_wake": order == len(found),
                 "night_sleeping_hr_bpm": None if sleeping_hr is None else round(sleeping_hr, 1),
                 **{f"hr_minus_{m}m": window[m] for m in OFFSETS_MIN},
                 **rise_metrics(window, sleeping_hr, threshold_bpm),
@@ -131,7 +171,7 @@ def awakening_rows(participant_id: str, signals: pd.DataFrame,
 def nightly_summary(awakenings: pd.DataFrame) -> pd.DataFrame:
     """One row per participant-night summarizing its awakenings."""
     if awakenings.empty:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=NIGHTLY_COLUMNS)
     rows = []
     for (participant_id, night_date), night in awakenings.groupby(["participant_id", "night_date"], sort=True):
         judged = night.loc[night["status"].isin({"rise", "no_rise"})]
@@ -151,7 +191,7 @@ def nightly_summary(awakenings: pd.DataFrame) -> pd.DataFrame:
             "final_wake_rise_vs_sleeping_bpm": None if final_row is None else final_row["rise_vs_sleeping_bpm"],
             "final_wake_rise_start_min_before": None if final_row is None else final_row["rise_start_min_before"],
         })
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=NIGHTLY_COLUMNS)
 
 
 def build_tables(aligned_dir: Path, threshold_bpm: float = DEFAULT_RISE_THRESHOLD_BPM) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -163,23 +203,24 @@ def build_tables(aligned_dir: Path, threshold_bpm: float = DEFAULT_RISE_THRESHOL
         participant_id = path.name.removesuffix("_aligned.csv")
         signals = prepare_signals(pd.read_csv(path))
         rows += awakening_rows(participant_id, signals, threshold_bpm)
-    awakenings = pd.DataFrame(rows)
+    awakenings = pd.DataFrame(rows, columns=AWAKENING_COLUMNS)
     if not awakenings.empty:
         awakenings["awakening_time_utc"] = pd.to_datetime(awakenings["awakening_time_utc"]).dt.strftime("%Y-%m-%d %H:%M:%S")
     return awakenings, nightly_summary(awakenings)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--aligned-dir", type=Path, default=DEFAULT_ALIGNED_DIR)
     parser.add_argument("--threshold", type=float, default=DEFAULT_RISE_THRESHOLD_BPM,
                         help="bpm above sleeping heart rate that counts as a rise (default 3)")
     parser.add_argument("--output", type=Path, default=DEFAULT_AWAKENINGS_OUTPUT)
     parser.add_argument("--nightly-output", type=Path, default=DEFAULT_NIGHTLY_OUTPUT)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     awakenings, nightly = build_tables(args.aligned_dir, args.threshold)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.nightly_output.parent.mkdir(parents=True, exist_ok=True)
     awakenings.to_csv(args.output, index=False)
     nightly.to_csv(args.nightly_output, index=False)
 

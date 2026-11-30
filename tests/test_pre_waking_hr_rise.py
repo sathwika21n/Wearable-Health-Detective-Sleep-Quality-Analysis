@@ -128,3 +128,68 @@ def test_build_tables_reads_aligned_files(tmp_path):
 def test_no_aligned_files_raises_a_clear_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         build_tables(tmp_path)
+
+
+# ---------------------------------------------------------
+# From Youngjun's review: zero awakenings, and samples from another sleep window
+# ---------------------------------------------------------
+
+def test_zero_awakenings_writes_empty_csvs_with_headers(tmp_path, capsys):
+    from pre_waking_hr_rise import AWAKENING_COLUMNS, NIGHTLY_COLUMNS, main
+
+    night(["light"] * 6, [50] * 6).to_csv(tmp_path / "par_9_aligned.csv", index=False)
+    awakenings_csv, nightly_csv = tmp_path / "out" / "rise.csv", tmp_path / "out" / "nightly.csv"
+    main(["--aligned-dir", str(tmp_path), "--output", str(awakenings_csv), "--nightly-output", str(nightly_csv)])
+
+    assert "Wrote 0 awakenings across 0 nights" in capsys.readouterr().out
+    assert list(pd.read_csv(awakenings_csv).columns) == AWAKENING_COLUMNS
+    assert list(pd.read_csv(nightly_csv).columns) == NIGHTLY_COLUMNS
+    assert pd.read_csv(awakenings_csv).empty and pd.read_csv(nightly_csv).empty
+
+
+def two_sleep_windows(first_rates, second_stages, second_rates, contiguous=True):
+    """One date with two sleep windows; the second starts right after the first ends."""
+    first = night(["light"] * len(first_rates), first_rates, start="2026-01-01 22:00:00")
+    first["sleep_start_utc"] = "2026-01-01 22:00:00"
+    start = pd.Timestamp("2026-01-01 22:00:00") + pd.Timedelta(minutes=5 * len(first_rates))
+    if not contiguous:
+        start += pd.Timedelta(hours=2)
+    second = night(second_stages, second_rates, start=str(start))
+    second["sleep_start_utc"] = str(start)
+    return pd.concat([first, second], ignore_index=True)
+
+
+def test_heart_rate_lookup_stays_inside_the_awakenings_sleep_window():
+    # The second window is only 10 minutes long, so its awakening has just one sample
+    # before it. Samples from the first window, right before it in time, must not count.
+    frame = two_sleep_windows([80] * 6, ["light", "awake"], [52, 60])
+    rows = awakening_rows("par_9", prepare_signals(frame))
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["samples_in_window"] == 1
+    assert row["status"] == "insufficient_data"
+    assert row["hr_minus_10m"] is None and row["hr_minus_30m"] is None
+
+
+def test_a_gap_between_samples_also_splits_sleep_windows():
+    frame = two_sleep_windows([80] * 6, ["light", "awake"], [52, 60], contiguous=False)
+    frame = frame.drop(columns="sleep_start_utc")
+    signals = prepare_signals(frame)
+    assert signals["sleep_window"].nunique() == 2
+    assert awakening_rows("par_9", signals)[0]["status"] == "insufficient_data"
+
+
+def test_the_night_before_cant_fill_in_samples():
+    evening = night(["light"] * 6, [80] * 6, start="2026-01-01 23:00:00", date="2026-01-01")
+    next_night = night(["light", "awake"], [52, 60], start="2026-01-01 23:30:00", date="2026-01-02")
+    rows = awakening_rows("par_9", prepare_signals(pd.concat([evening, next_night], ignore_index=True)))
+    assert [row["night_date"] for row in rows] == ["2026-01-02"]
+    assert rows[0]["samples_in_window"] == 1
+
+
+def test_awakenings_in_two_windows_of_one_date_are_numbered_together():
+    frame = two_sleep_windows([50] * 6 + [60], ["light"] * 6 + ["awake"], [50] * 5 + [58, 70], contiguous=False)
+    frame.loc[6, "hypnogram_class"] = "awake"  # first window ends with an awakening too
+    rows = awakening_rows("par_9", prepare_signals(frame))
+    assert [row["awakening_number"] for row in rows] == [1, 2]
+    assert [row["is_final_wake"] for row in rows] == [False, True]
