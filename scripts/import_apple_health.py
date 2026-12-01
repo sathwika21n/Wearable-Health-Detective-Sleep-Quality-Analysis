@@ -131,7 +131,8 @@ def covered_segments(intervals: list[SleepInterval]) -> list[SleepSegment]:
         detailed = stages & LEVELS.keys()
         if len(detailed) == 1:
             stage = next(iter(detailed))
-        elif not detailed and "asleep" in stages:
+        elif stages and stages <= ASLEEP:
+            # Sources can agree on sleep while disagreeing on its stage.
             stage = "asleep"
         else:
             stage = "unknown"

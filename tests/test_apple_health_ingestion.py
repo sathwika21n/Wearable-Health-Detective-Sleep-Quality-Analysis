@@ -92,7 +92,7 @@ def test_cli_output_and_downstream_readers(apple_export, tmp_path):
     assert features.loc["2025-01-12", "total_sleep_time_min"] == 20
     assert pd.isna(features.loc["2025-01-12", "deep_sleep_min"])
     assert pd.isna(awakenings.loc["2025-01-12", "awakening_count"])
-    assert features.loc["2025-01-13", "total_sleep_time_min"] == 5
+    assert features.loc["2025-01-13", "total_sleep_time_min"] == 10
 
     changes = build_change_table(output, awakenings_path)
     rows = changes[(changes["night_date"] == "2025-01-11") & (changes["baseline_window"] == "1_day")]
@@ -113,6 +113,45 @@ def test_empty_export_fails_without_producing_files(tmp_path):
     with pytest.raises(ValueError, match="No usable sleep sessions"):
         import_export(export, output)
     assert not output.exists()
+
+
+def test_overlapping_sources_keep_sleep_time_without_inventing_stages(tmp_path):
+    source = tmp_path / "export.xml"
+    root = ET.Element("HealthData")
+    for app, stage, start, end in [
+        ("Watch", "Core", "00:00", "01:00"),
+        ("Watch", "Deep", "01:00", "01:30"),
+        ("Other app", "Deep", "00:00", "00:50"),
+        ("Other app", "Core", "01:10", "01:30"),
+    ]:
+        ET.SubElement(root, "Record", {
+            "type": SLEEP_TYPE, "sourceName": app, "value": f"HKCategoryValueSleepAnalysisAsleep{stage}",
+            "startDate": f"2025-01-11 {start}:00 +0000", "endDate": f"2025-01-11 {end}:00 +0000",
+        })
+    ET.ElementTree(root).write(source)
+    aligned_path, _ = import_export(source, tmp_path / "aligned")
+    aligned = pd.read_csv(aligned_path)
+    assert aligned["night_total_sleep_seconds"].unique().tolist() == [5400]
+    assert aligned["hypnogram_class"].dropna().tolist() == ["light", "light", "deep", "deep"]
+
+
+def test_awakening_is_not_inferred_across_an_uncovered_epoch(tmp_path):
+    source = tmp_path / "export.xml"
+    root = ET.Element("HealthData")
+    for stage, start, end in [
+        ("AsleepCore", "00:00", "00:05"),
+        ("Awake", "00:10", "00:15"),
+        ("AsleepCore", "00:15", "00:20"),
+    ]:
+        ET.SubElement(root, "Record", {
+            "type": SLEEP_TYPE, "value": f"HKCategoryValueSleepAnalysis{stage}",
+            "startDate": f"2025-01-11 {start}:00 +0000", "endDate": f"2025-01-11 {end}:00 +0000",
+        })
+    ET.ElementTree(root).write(source)
+    aligned_path, awakening_path = import_export(source, tmp_path / "aligned")
+    aligned = pd.read_csv(aligned_path)
+    assert aligned["hypnogram_class"].fillna("").tolist() == ["light", "", "awake", "light"]
+    assert pd.read_csv(awakening_path).loc[0, "awakening_count"] == 0
 
 
 def test_wake_date_uses_export_offset_and_tied_epochs_stay_unlabeled(tmp_path):

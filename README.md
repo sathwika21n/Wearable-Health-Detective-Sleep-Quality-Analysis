@@ -263,8 +263,11 @@ after a gap of at least two hours and selects the session with the most
 observed sleep per local wake date.
 
 Core sleep maps to light sleep. Unspecified sleep counts toward total sleep
-with a blank stage label. Uncovered intervals and ambiguous stage labels stay
-blank. Nightly durations come from the source intervals. Heart rate (bpm) and
+with a blank stage label. When overlapping records agree that you were asleep
+but disagree on the stage, that time also counts toward total sleep with a blank
+stage label. Sleep-versus-awake conflicts and uncovered intervals stay unknown.
+Awakening counts use adjacent, known five-minute stages. Nightly durations come
+from the source intervals. Heart rate (bpm) and
 `heart_sdnn_ms` (milliseconds) average samples within each five-minute bin.
 `wrist_temperature_c` is the mean of available readings overlapping the sleep
 window, repeated as a nightly value. Oura RMSSD and `temperature_delta` fields
@@ -283,6 +286,17 @@ python3 scripts/build_change_detection_table.py \
   --awakening-file "$APPLE_HEALTH_OUTPUT_DIR/nightly_awakenings.csv" \
   --output "$APPLE_HEALTH_OUTPUT_DIR/change_detection_results.csv"
 streamlit run frontend/app.py
+```
+
+On Windows PowerShell, use the following from the repository root after
+installing the dependencies and extracting `export.xml`:
+
+```powershell
+$env:APPLE_HEALTH_OUTPUT_DIR = Join-Path $HOME "apple-health-local/aligned"
+python scripts/import_apple_health.py (Join-Path $HOME "apple-health-local/export.xml") --output-dir "$env:APPLE_HEALTH_OUTPUT_DIR"
+python scripts/nightly_sleep_features.py --aligned-dir "$env:APPLE_HEALTH_OUTPUT_DIR" --output "$env:APPLE_HEALTH_OUTPUT_DIR/nightly_sleep_features.csv"
+python scripts/build_change_detection_table.py --aligned-dir "$env:APPLE_HEALTH_OUTPUT_DIR" --awakening-file "$env:APPLE_HEALTH_OUTPUT_DIR/nightly_awakenings.csv" --output "$env:APPLE_HEALTH_OUTPUT_DIR/change_detection_results.csv"
+python -m streamlit run frontend/app.py
 ```
 
 In the sidebar, choose **Apple Health / Apple Watch** under **Data source**.
