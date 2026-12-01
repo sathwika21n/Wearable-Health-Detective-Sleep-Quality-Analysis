@@ -301,6 +301,64 @@ def test_recent_patterns_are_worded_from_the_data():
     ]
 
 
+def sparse_history():
+    """Seven previous nights; deep sleep has a reading only on the oldest, total sleep on three."""
+    rows = []
+    for day in range(17, 24):
+        date = f"2026-04-{day:02d}"
+        deep = 175 if day == 17 else None
+        total = 470 if day in (17, 20, 23) else None
+        rows += [
+            row("deep_sleep_min", date, deep, "normal" if deep else "missing"),
+            row("total_sleep_min", date, total, "normal" if total else "missing"),
+            row("sleeping_hr_avg_bpm", date, 50, unit="bpm"),
+        ]
+    return pd.concat([pd.DataFrame(rows), selected_night()], ignore_index=True)
+
+
+def test_sparse_readings_are_described_within_the_actual_lookback():
+    # Review on #92: deep sleep missing on six of seven previous nights used to
+    # read "your previous 1 night", though that night was seven nights back.
+    payload = build_feedback_payload(facts(), sparse_history(), NIGHT)
+    assert payload["recent_nights"]["nights_included"] == 7
+    feedback = AIFeedback(
+        this_night=[("deep_sleep_min", "lower")],
+        recent_nights=[("deep_sleep_min", "lowest_of_recent"), ("total_sleep_min", "below_recent_average")],
+    )
+    assert validate_feedback(feedback, payload) == []
+    details = ai_insights.to_night_summary(feedback, "H", payload).details[1:]
+    assert details == [
+        "Recent nights: Deep sleep (1 h 32 min) was shorter than on the one night with a reading in your "
+        "previous 7 nights (2 h 55 min).",
+        "Recent nights: Total sleep (7 h 10 min) was shorter than your average over the 3 nights with readings "
+        "in your previous 7 nights (7 h 50 min).",
+    ]
+    assert not any("previous 1 night" in line for line in details)
+
+
+def test_flagged_before_says_also_only_when_this_night_was_flagged_too():
+    # Review on #92: "was also flagged" was shown even when this night was normal.
+    flagged_history = history()
+    earlier = flagged_history["night_date"].isin(["2026-04-18", "2026-04-20"])
+    flagged_history.loc[earlier & flagged_history["metric"].eq("deep_sleep_min"), "status"] = "change"
+
+    normal_tonight = pd.DataFrame([row("deep_sleep_min", NIGHT, 168, "normal", 170, -2, z_score=-0.2)])
+    normal_rows = pd.concat([flagged_history.loc[flagged_history["night_date"].ne(NIGHT)], normal_tonight])
+    payload = build_feedback_payload(night_facts(normal_tonight, LABELS), normal_rows, NIGHT)
+    feedback = AIFeedback(this_night=[("deep_sleep_min", "usual")], recent_nights=[("deep_sleep_min", "flagged_before")])
+    assert validate_feedback(feedback, payload) == []
+    assert ai_insights.to_night_summary(feedback, "H", payload).details[-1] == (
+        "Recent nights: Deep sleep was flagged on 2 of your previous 7 nights."
+    )
+
+    payload = build_feedback_payload(facts(), flagged_history, NIGHT)
+    feedback = AIFeedback(this_night=[("deep_sleep_min", "lower")], recent_nights=[("deep_sleep_min", "flagged_before")])
+    assert validate_feedback(feedback, payload) == []
+    assert ai_insights.to_night_summary(feedback, "H", payload).details[-1] == (
+        "Recent nights: Deep sleep was also flagged on 2 of your previous 7 nights."
+    )
+
+
 def test_habit_tips_must_be_tied_to_a_measurement_that_changed():
     rows = pd.concat([selected_night(), pd.DataFrame([row("rem_sleep_min", NIGHT, 100, "normal", 98, 2)])])
     payload = build_feedback_payload(night_facts(rows, LABELS))

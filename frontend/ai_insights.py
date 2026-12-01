@@ -444,26 +444,50 @@ def _this_night_sentence(entry: dict, direction: str, compared_with: str) -> str
     return f"{label} {verb} not recorded this night."
 
 
-def _recent_sentence(metric: dict, pattern: str) -> str:
+def _nights(count: int) -> str:
+    return f"{count} night{'s' if count != 1 else ''}"
+
+
+def _recent_sentence(metric: dict, pattern: str, lookback: int, flagged_tonight: bool = False) -> str:
+    """One recent-nights sentence.
+
+    lookback is how many previous nights were looked at. When only some of them
+    have a reading for this measurement, the sentence says so, rather than
+    calling the nights with readings "your previous N nights".
+    """
     label, unit = metric["metric"], metric.get("unit", "")
     verb = _verb(label)
     previous = [value for value in metric["previous_values"] if value is not None]
-    nights = f"your previous {len(previous)} night{'s' if len(previous) != 1 else ''}"
+    span = f"your previous {_nights(lookback)}"
+    if len(previous) == lookback:
+        nights = span
+    elif len(previous) == 1:
+        nights = f"the one night with a reading in {span}"
+    else:
+        nights = f"the {len(previous)} nights with readings in {span}"
+    any_of = "on" if len(previous) == 1 else "on any of"
     now = format_amount(metric["this_night"], unit) if metric.get("this_night") is not None else ""
     low, high = format_amount(min(previous), unit), format_amount(max(previous), unit)
+    values = low if low == high else f"{low} to {high}"
     up_word, down_word = DIRECTION_WORDS.get(unit, ("higher", "lower"))
     if pattern == "highest_of_recent":
-        return f"{label} ({now}) {verb} {SUPERLATIVE_UP.get(unit, 'higher')} than on any of {nights} ({low} to {high})."
+        return f"{label} ({now}) {verb} {SUPERLATIVE_UP.get(unit, 'higher')} than {any_of} {nights} ({values})."
     if pattern == "lowest_of_recent":
-        return f"{label} ({now}) {verb} {SUPERLATIVE_DOWN.get(unit, 'lower')} than on any of {nights} ({low} to {high})."
+        return f"{label} ({now}) {verb} {SUPERLATIVE_DOWN.get(unit, 'lower')} than {any_of} {nights} ({values})."
     if pattern == "within_recent_range":
-        return f"{label} ({now}) {verb} within the range of {nights} ({low} to {high})."
+        if low == high:
+            return f"{label} ({now}) {verb} the same as on {nights} ({values})."
+        return f"{label} ({now}) {verb} within the range of {nights} ({values})."
     if pattern in {"above_recent_average", "below_recent_average"}:
         word = up_word if pattern == "above_recent_average" else down_word
+        if len(previous) == 1:
+            return f"{label} ({now}) {verb} {word} than on {nights} ({values})."
         average = format_amount(metric["previous_average"], unit)
         return f"{label} ({now}) {verb} {word} than your average over {nights} ({average})."
+    # Flags are counted over every night looked at, whether or not it had a reading.
     flagged = metric["previous_nights_flagged"]
-    return f"{label} {verb} also flagged on {flagged} of {nights}."
+    also = "also " if flagged_tonight else ""
+    return f"{label} {verb} {also}flagged on {flagged} of {span}."
 
 
 def to_night_summary(feedback: AIFeedback, headline: str, payload: dict) -> NightSummary:
@@ -476,8 +500,15 @@ def to_night_summary(feedback: AIFeedback, headline: str, payload: dict) -> Nigh
         labels = [labels[0]] + [_mid_sentence(label) for label in labels[1:]]
         details.append(f"{_join(labels)} changed on the same night; that doesn't mean one caused the other.")
     if feedback.recent_nights:
-        by_ref = {metric["ref"]: metric for metric in payload["recent_nights"]["metrics"]}
-        details += [f"Recent nights: {_recent_sentence(by_ref[ref], pattern)}" for ref, pattern in feedback.recent_nights]
+        recent = payload["recent_nights"]
+        by_ref = {metric["ref"]: metric for metric in recent["metrics"]}
+        details += [
+            "Recent nights: " + _recent_sentence(
+                by_ref[ref], pattern, recent["nights_included"],
+                flagged_tonight=night.get(ref, {}).get("status") == "change",
+            )
+            for ref, pattern in feedback.recent_nights
+        ]
     for tip_id, ref in feedback.habit_tips:
         label = _mid_sentence(night[ref]["metric"])
         details.append(f"Habit to try: {HABIT_TIPS[tip_id]} It fits the change in {label} this night.")
