@@ -14,6 +14,10 @@ with the same sleep_start_utc, split again wherever samples are more than 5
 minutes apart), so a nap or an earlier sleep on the same date, or the night
 before, can't fill in a missing sample.
 
+``is_final_wake`` and the ``final_wake_*`` columns describe the last observed
+awakening for a date: its last sleep-to-awake transition, at any time of night. No
+rule checks that it is the final morning wake.
+
 Limitation: heart rate and sleep stages are sampled every 5 minutes, so the rise
 start is only known to the nearest 5 minutes, and the last sample before waking is
 up to 5 minutes before the actual wake time. Heart-rate readings of 0 are sensor

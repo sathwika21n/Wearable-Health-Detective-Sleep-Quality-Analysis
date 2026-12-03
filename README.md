@@ -179,8 +179,12 @@ as sleep) and writes:
   20, 15, 10 and 5 minutes before waking and the night's sleeping heart rate (the
   average over that night's light, deep and REM epochs).
 - `outputs/pre_waking_hr_nightly.csv`: one row per participant-night, with the number of
-  awakenings, how many showed a rise, the average and largest rise, and the final
-  morning wake's result.
+  awakenings, how many showed a rise, the average and largest rise, and the last
+  observed awakening's result (the `final_wake_*` columns).
+
+`is_final_wake` marks the last observed awakening for that date: the last recorded
+change from sleep to awake, whatever time it happened. It isn't checked against a
+morning wake-up time, so it shouldn't be read as the final morning wake.
 
 How each awakening is judged:
 

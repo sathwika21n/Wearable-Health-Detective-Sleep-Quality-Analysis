@@ -87,7 +87,7 @@ def test_too_little_data_is_reported_not_guessed(window, sleeping_hr):
     assert result["rise_vs_sleeping_bpm"] is None
 
 
-def test_awakening_rows_mark_the_final_wake_and_use_that_nights_sleeping_hr():
+def test_awakening_rows_mark_the_last_observed_awakening_and_use_that_nights_sleeping_hr():
     stages = ["light"] * 7 + ["awake"] + ["deep"] * 6 + ["awake"]
     rates = [50] * 6 + [58, 70] + [50] * 5 + [60, 72]
     rows = awakening_rows("par_9", prepare_signals(night(stages, rates)))
@@ -100,7 +100,7 @@ def test_awakening_rows_mark_the_final_wake_and_use_that_nights_sleeping_hr():
     assert first["rise_start_min_before"] == 5
 
 
-def test_nightly_summary_counts_rises_and_reports_the_final_wake():
+def test_nightly_summary_counts_rises_and_reports_the_last_observed_awakening():
     awakenings = pd.DataFrame([
         {"participant_id": "par_9", "night_date": "2026-01-01", "is_final_wake": False,
          "status": "no_rise", "rise_vs_sleeping_bpm": 1.0, "rise_start_min_before": None},
