@@ -163,6 +163,8 @@ def recent_nights_summary(
         details.append(f"{label_for(metric)} was flagged on {times} of the last {count} nights.")
     if len(flagged) > MAX_SUMMARY_METRICS:
         details.append(f"{len(flagged) - MAX_SUMMARY_METRICS} more measurements were flagged at least once.")
+    if compared_nights:
+        details.append(f"{compared_nights} of {count} night{'s' if count != 1 else ''} could be compared with {compared_with}.")
     if short_nights:
         details.append(f"{short_nights} of these nights didn't have enough earlier nights to compare yet.")
     if missing_nights:

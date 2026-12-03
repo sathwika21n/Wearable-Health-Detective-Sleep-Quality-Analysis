@@ -163,6 +163,18 @@ def test_missing_values_on_short_history_nights_are_still_counted_as_missing():
     assert "Some measurements were missing on 2 nights." in summary.details
 
 
+def test_summary_says_how_many_nights_could_be_compared():
+    # One comparable night, and one short-history night with a missing value.
+    days = nights(2)
+    data = pd.DataFrame([row(days[0], status="insufficient_history", observed=None), row(days[1])])
+    summary = recent_nights_summary(data, "par_1", "7_days", days[-1], LABELS)
+    assert summary.details == [
+        "1 of 2 nights could be compared with your previous 7 nights.",
+        "1 of these nights didn't have enough earlier nights to compare yet.",
+        "Some measurements were missing on 1 night.",
+    ]
+
+
 def test_mixed_short_history_and_missing_data_says_both():
     days = nights(2)
     data = pd.DataFrame([row(days[0], status="insufficient_history"), row(days[1], status="missing", observed=None)])
