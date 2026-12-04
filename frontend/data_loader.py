@@ -22,6 +22,19 @@ REQUIRED_COLUMNS = {
 VALID_STATUSES = {"change", "normal", "missing", "insufficient_history"}
 
 
+def results_outdated(results_path: Path = GENERATED_PATH, project_dir: Path = PROJECT_DIR) -> bool:
+    """True when the results file is older than the files it is built from."""
+    if not results_path.exists():
+        return False
+    sources = list((project_dir / "aligned_data").glob("par_*_aligned.csv"))
+    sources += [
+        project_dir / "outputs" / "participant_nightly_awakening" / "nightly_awakenings.csv",
+        project_dir / "scripts" / "build_change_detection_table.py",
+    ]
+    newest_source = max((item.stat().st_mtime for item in sources if item.exists()), default=0)
+    return newest_source > results_path.stat().st_mtime
+
+
 def load_dashboard_data(
     uploaded_file=None,
     generated_path: Path = GENERATED_PATH,

@@ -31,7 +31,9 @@ SLEEP_METRICS = {
     "awake_min", "observed_awakenings_count",
 }
 BODY_METRICS = {"sleeping_hr_avg_bpm", "hrv_rmssd_ms", "temperature_delta_c"}
-MAX_HIGHLIGHTS = 3
+MAX_HEADLINE_NAMES = 4
+# Below this many compared nights, "how unusual" would rest on too little history.
+MIN_NIGHTS_FOR_RARITY = 14
 DISCLAIMER = (
     "Patterns only, compared with your own recent nights; not medical advice. "
     "Changes on the same night are not necessarily caused by each other."
@@ -63,6 +65,15 @@ class NightSummary:
 
     headline: str
     details: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Rarity:
+    """How a night's number of changes compares with the person's other nights."""
+
+    level: str  # "usual", "uncommon" or "unusual"
+    title: str
+    detail: str
 
 
 def _number(value) -> float | None:
@@ -117,6 +128,29 @@ def format_amount(value: float, unit: str) -> str:
     return f"{shown} {unit}".strip()
 
 
+def _difference_words(fact: Fact) -> str:
+    """The size and direction of a difference, e.g. '25 min shorter'."""
+    up_word, down_word = DIRECTION_WORDS.get(fact.unit, ("higher", "lower"))
+    direction = up_word if fact.difference > 0 else down_word
+    return f"{format_amount(abs(fact.difference), fact.unit).lstrip('+')} {direction}"
+
+
+def compared_with_usual(fact: Fact) -> str:
+    """Short comparison for a measurement card, without statistics."""
+    if fact.status == "insufficient_history":
+        required = fact.minimum_nights if fact.minimum_nights is not None else "more"
+        return f"Not enough earlier nights to compare yet ({fact.baseline_nights} of {required})."
+    if fact.status == "missing" or fact.observed is None:
+        return "Not recorded this night."
+    if fact.difference is None or fact.baseline is None:
+        return "No usual value to compare with."
+    baseline = format_amount(fact.baseline, fact.unit)
+    one_night = fact.window == "1_day"
+    if fact.status != "change":
+        return f"{'The night before' if one_night else 'Usually'}: {baseline}"
+    return f"{_difference_words(fact)} than {'the night before' if one_night else 'usual'} ({baseline})"
+
+
 def describe(fact: Fact) -> str:
     """One plain-language sentence for a single metric."""
     if fact.status == "insufficient_history":
@@ -131,12 +165,9 @@ def describe(fact: Fact) -> str:
     if fact.status == "normal" or fact.difference is None or fact.baseline is None:
         return f"{fact.label}: within your usual range ({observed})."
 
-    up_word, down_word = DIRECTION_WORDS.get(fact.unit, ("higher", "lower"))
-    direction = up_word if fact.difference > 0 else down_word
-    amount = format_amount(abs(fact.difference), fact.unit).lstrip("+")
     comparison = WINDOW_PHRASES.get(fact.window, "your recent nights")
     baseline = format_amount(fact.baseline, fact.unit)
-    return f"{fact.label}: {amount} {direction} than {comparison} ({observed} vs {baseline})."
+    return f"{fact.label}: {_difference_words(fact)} than {comparison} ({observed} vs {baseline})."
 
 
 def change_strength(fact: Fact) -> float:
@@ -178,10 +209,10 @@ def summarize(facts: list[Fact]) -> NightSummary:
     if changes:
         count = len(changes)
         noun = "measurement" if count == 1 else "measurements"
-        top = changes[:MAX_HIGHLIGHTS]
+        top = changes[:MAX_HEADLINE_NAMES]
         names = [f.label for f in top] + ([f"{count - len(top)} more"] if count > len(top) else [])
         summary = NightSummary(f"{count} {noun} stood out compared with {window}: {_join(names)}.")
-        summary.details = [describe(f) for f in top]
+        summary.details = [describe(f) for f in changes]
         sleep_changes = [_mid_sentence(f.label) for f in changes if f.metric in SLEEP_METRICS]
         body_changes = [_mid_sentence(f.label) for f in changes if f.metric in BODY_METRICS]
         if sleep_changes and body_changes:
@@ -200,3 +231,31 @@ def summarize(facts: list[Fact]) -> NightSummary:
             f"{len(unavailable)} {noun} could not be compared (missing data or not enough prior nights)."
         )
     return summary
+
+
+def _percent(share: float) -> str:
+    return "Fewer than 1%" if share < 0.01 else f"{share:.0%}"
+
+
+def night_rarity(history: pd.DataFrame, night: str) -> Rarity | None:
+    """Say how unusual a night is among all of one person's nights.
+
+    history holds one participant's rows for a single baseline window. Returns
+    None when the night could not be compared or there are too few nights.
+    """
+    compared = history.loc[history["status"].isin({"change", "normal"})]
+    changes = compared["status"].eq("change").groupby(compared["night_date"]).sum()
+    if night not in changes.index or len(changes) < MIN_NIGHTS_FOR_RARITY:
+        return None
+    count = int(changes[night])
+    if count == 0:
+        share = _percent(changes.eq(0).mean())
+        return Rarity("usual", "Usual night", f"{share} of your nights had no changes.")
+    share = changes.ge(count).mean()
+    amount = "at least 1 change" if count == 1 else f"{count} or more changes"
+    detail = f"{_percent(share)} of your nights had {amount}."
+    if share <= 0.10:
+        return Rarity("unusual", "Unusual night", detail)
+    if share <= 0.25:
+        return Rarity("uncommon", "Less common night", detail)
+    return Rarity("usual", "Fairly usual night", detail)
