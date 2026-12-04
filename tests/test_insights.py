@@ -122,7 +122,7 @@ def history(change_counts):
 def test_rarity_counts_nights_with_at_least_as_many_changes():
     nights = history([0] * 10 + [1] * 6 + [2] * 3 + [4])
     assert night_rarity(nights, "2026-01-20").title == "Unusual night"
-    assert night_rarity(nights, "2026-01-20").detail == "5% of your nights had 4 or more changes."
+    assert night_rarity(nights, "2026-01-20").detail == "Only 5% of your nights had 4 or more changes."
     assert night_rarity(nights, "2026-01-19").level == "uncommon"
     assert night_rarity(nights, "2026-01-12").detail == "50% of your nights had at least 1 change."
     assert night_rarity(nights, "2026-01-01").detail == "50% of your nights had no changes."
