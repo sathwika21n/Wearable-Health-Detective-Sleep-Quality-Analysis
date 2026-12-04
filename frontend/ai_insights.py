@@ -20,6 +20,9 @@ values, so the wording can't add numbers, diagnoses, health claims or
 cause-and-effect claims. A reply with any wrong claim, a timeout or an error
 falls back to the rule-based summary, so the dashboard never breaks.
 
+Claims for chosen nights can be saved ahead of time with
+``scripts/save_ai_feedback.py``, so those nights work without internet or a key.
+
 ``get_summary(facts, use_ai)`` keeps the signature app.py already uses. Passing
 ``history`` (the participant's rows for the selected baseline window) and
 ``night`` turns on the recent-nights feedback.
@@ -44,6 +47,7 @@ from insights import DIRECTION_WORDS, WINDOW_PHRASES, Fact, NightSummary, format
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_DIR / ".env")
+SAVED_FEEDBACK_PATH = PROJECT_DIR / "outputs" / "saved_ai_feedback.json"
 
 logger = logging.getLogger(__name__)
 
@@ -458,7 +462,7 @@ def _recent_sentence(metric: dict, pattern: str, lookback: int, flagged_tonight:
     label, unit = metric["metric"], metric.get("unit", "")
     verb = _verb(label)
     previous = [value for value in metric["previous_values"] if value is not None]
-    span = f"your previous {_nights(lookback)}"
+    span = f"your previous {_nights(lookback)}" if lookback > 1 else "your only earlier night"
     if len(previous) == lookback:
         nights = span
     elif len(previous) == 1:
@@ -515,6 +519,48 @@ def to_night_summary(feedback: AIFeedback, headline: str, payload: dict) -> Nigh
     if feedback.habit_tips:
         details.append(HABIT_TIP_NOTE)
     return NightSummary(headline=headline, details=details)
+
+
+# ---------------------------------------------------------
+# Feedback saved ahead of time
+# ---------------------------------------------------------
+
+def saved_feedback(payload: dict, history: pd.DataFrame | None, night: str | None, window: str) -> AIFeedback | None:
+    """Claims saved earlier for this participant, night and baseline window, if they still hold.
+
+    They are checked against the current data like a live reply, so a saved night
+    whose results have changed since is ignored instead of showing something wrong.
+    """
+    if history is None or history.empty or night is None or not SAVED_FEEDBACK_PATH.exists():
+        return None
+    key = saved_feedback_key(history["participant_id"].iloc[0], night, window)
+    try:
+        entry = json.loads(SAVED_FEEDBACK_PATH.read_text(encoding="utf-8")).get(key)
+        if entry is None:
+            return None
+        feedback = parse_feedback(json.dumps(entry["reply"]))
+        problems = validate_feedback(feedback, payload)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("Saved AI feedback couldn't be read: %s", exc)
+        return None
+    if problems:
+        logger.warning("Saved AI feedback for %s no longer matches the data: %s", key, "; ".join(problems))
+        return None
+    return feedback
+
+
+def saved_feedback_key(participant: str, night: str, window: str) -> str:
+    return f"{participant} {night} {window}"
+
+
+def feedback_reply(feedback: AIFeedback) -> dict:
+    """AIFeedback as the JSON reply it was parsed from, for saving."""
+    return {
+        "this_night": [{"metric": ref, "direction": direction} for ref, direction in feedback.this_night],
+        "same_night": list(feedback.same_night),
+        "recent_nights": [{"metric": ref, "pattern": pattern} for ref, pattern in feedback.recent_nights],
+        "habit_tips": [{"tip_id": tip_id, "metric": ref} for tip_id, ref in feedback.habit_tips],
+    }
 
 
 # ---------------------------------------------------------
@@ -676,6 +722,7 @@ def get_summary(
     """Return either an AI-generated or rule-based summary, and which one it is.
 
     AI off:                      Rule-based
+    AI on, night saved earlier:  Pre-generated AI
     AI on, no key:               Rule-based (AI unavailable)
     AI on, reply accepted:       AI-generated
     AI on, call or checks fail:  Rule-based (AI fallback)
@@ -683,6 +730,11 @@ def get_summary(
     rule_summary = summarize(facts)
     if not use_ai:
         return rule_summary, "Rule-based"
+    if facts:
+        payload = build_feedback_payload(facts, history, night)
+        saved = saved_feedback(payload, history, night, facts[0].window)
+        if saved is not None:
+            return to_night_summary(saved, rule_summary.headline, payload), "Pre-generated AI"
     if not ai_available():
         return rule_summary, "Rule-based (AI unavailable)"
     if not facts:
