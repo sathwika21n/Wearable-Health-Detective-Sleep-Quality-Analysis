@@ -255,7 +255,7 @@ def night_rarity(history: pd.DataFrame, night: str) -> Rarity | None:
     amount = "at least 1 change" if count == 1 else f"{count} or more changes"
     detail = f"{_percent(share)} of your nights had {amount}."
     if share <= 0.10:
-        return Rarity("unusual", "Unusual night", f"Only {detail[:1].lower()}{detail[1:]}")
+        return Rarity("unusual", "Unusual night", detail if share < 0.01 else f"Only {detail}")
     if share <= 0.25:
         return Rarity("uncommon", "Less common night", detail)
     return Rarity("usual", "Fairly usual night", detail)
