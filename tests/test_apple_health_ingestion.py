@@ -91,7 +91,7 @@ def test_cli_output_and_downstream_readers(apple_export, tmp_path):
     assert features.loc["2025-01-11", "wrist_temperature_c"] == pytest.approx(36)
     assert features.loc["2025-01-12", "total_sleep_time_min"] == 20
     assert pd.isna(features.loc["2025-01-12", "deep_sleep_min"])
-    assert pd.isna(awakenings.loc["2025-01-12", "awakening_count"])
+    assert awakenings.loc["2025-01-12", "awakening_count"] == 0
     assert features.loc["2025-01-13", "total_sleep_time_min"] == 10
 
     changes = build_change_table(output, awakenings_path)
@@ -133,6 +133,29 @@ def test_overlapping_sources_keep_sleep_time_without_inventing_stages(tmp_path):
     aligned = pd.read_csv(aligned_path)
     assert aligned["night_total_sleep_seconds"].unique().tolist() == [5400]
     assert aligned["hypnogram_class"].dropna().tolist() == ["light", "light", "deep", "deep"]
+    assert aligned[["night_light_sleep_seconds", "night_deep_sleep_seconds", "night_rem_sleep_seconds"]].isna().all().all()
+    changes = build_change_table(aligned_path.parent, aligned_path.with_name("nightly_awakenings.csv"))
+    stages = changes.loc[changes["metric"].isin({"light_sleep_min", "deep_sleep_min", "rem_sleep_min"})]
+    assert not stages.empty and stages["observed_value"].isna().all()
+    assert not stages["status"].eq("change").any()
+
+
+@pytest.mark.parametrize("stages", [("AsleepUnspecified",), ("AsleepCore", "AsleepDeep")])
+def test_awakening_from_known_sleep_without_a_stage(tmp_path, stages):
+    source = tmp_path / "export.xml"
+    root = ET.Element("HealthData")
+    intervals = [(stage, "00:00", "00:10") for stage in stages] + [("Awake", "00:10", "00:20")]
+    for stage, start, end in intervals:
+        ET.SubElement(root, "Record", {
+            "type": SLEEP_TYPE, "value": f"HKCategoryValueSleepAnalysis{stage}",
+            "startDate": f"2025-01-11 {start}:00 +0000", "endDate": f"2025-01-11 {end}:00 +0000",
+        })
+    ET.ElementTree(root).write(source)
+    aligned_path, awakening_path = import_export(source, tmp_path / "aligned")
+    aligned = pd.read_csv(aligned_path)
+    assert aligned["hypnogram_class"].fillna("").tolist() == ["", "", "awake", "awake"]
+    assert aligned["night_observed_awakenings"].unique().tolist() == [1]
+    assert pd.read_csv(awakening_path).loc[0, "awakening_count"] == 1
 
 
 def test_awakening_is_not_inferred_across_an_uncovered_epoch(tmp_path):

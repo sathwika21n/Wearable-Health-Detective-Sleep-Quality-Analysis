@@ -179,7 +179,9 @@ def epoch_stage(segments: list[SleepSegment], start: datetime, end: datetime) ->
                 seconds["unknown"] -= overlap
     most = max(seconds.values())
     winners = [stage for stage, duration in seconds.items() if duration == most]
-    return winners[0] if len(winners) == 1 and winners[0] in LEVELS else None
+    if len(winners) == 1:
+        return winners[0] if winners[0] != "unknown" else None
+    return "asleep" if all(stage in ASLEEP for stage in winners) else None
 
 
 def average(values: list[float]) -> float | None:
@@ -227,34 +229,43 @@ def align_night(
         if sample.start < end and (sample.end > start or sample.start >= start)
     ]
     rows = []
+    stages = []
     epoch = start
     while epoch < end:
         stage = epoch_stage(segments, epoch, min(epoch + EPOCH, end))
+        stages.append(stage)
         index = len(rows)
         rows.append({
             "date": date, "datetime_utc": utc_text(epoch),
             "sleep_start_utc": utc_text(start), "sleep_end_utc": utc_text(end),
             "heart_rate": average(bins[HEART_RATE][index]),
             "heart_sdnn_ms": average(bins[SDNN][index]),
-            "hypnogram_class": stage, "hypnogram_level": LEVELS.get(stage),
+            "hypnogram_class": stage if stage in LEVELS else None,
+            "hypnogram_level": LEVELS.get(stage),
         })
         epoch += EPOCH
 
-    stages = [row["hypnogram_class"] for row in rows]
-    transitions = [(a, b) for a, b in zip(stages, stages[1:]) if a and b and a != b]
-    awakenings = sum(b == "awake" for _, b in transitions) if any(stages) else None
+    adjacent = list(zip(stages, stages[1:]))
+    awakenings = sum(a in ASLEEP and b == "awake" for a, b in adjacent) if any(stages) else None
+    stage_changes = sum(a in LEVELS and b in LEVELS and a != b for a, b in adjacent)
+    # Partial stage totals would look like full-night values to change detection.
+    has_unstaged_sleep = durations["asleep"] > 0
+    stage_seconds = {
+        stage: None if has_unstaged_sleep else (durations[stage] or None)
+        for stage in ("deep", "light", "REM")
+    }
     nightly = {
         "night_time_in_bed_seconds": in_bed_seconds,
         "night_sleep_efficiency_percent": 100 * total_sleep / in_bed_seconds if in_bed_seconds else None,
         "night_total_sleep_seconds": total_sleep or None,
-        "night_deep_sleep_seconds": durations["deep"] or None,
-        "night_light_sleep_seconds": durations["light"] or None,
-        "night_rem_sleep_seconds": durations["REM"] or None,
+        "night_deep_sleep_seconds": stage_seconds["deep"],
+        "night_light_sleep_seconds": stage_seconds["light"],
+        "night_rem_sleep_seconds": stage_seconds["REM"],
         "night_awake_seconds": durations["awake"] or None,
         "night_hr_average": average(sleeping_hr),
         "night_hr_lowest": min(sleeping_hr, default=None),
         "night_observed_awakenings": awakenings,
-        "night_observed_stage_changes": len(transitions) if any(stages) else None,
+        "night_observed_stage_changes": stage_changes if any(stage in LEVELS for stage in stages) else None,
         "wrist_temperature_c": average(temperatures),
     }
     for row in rows:

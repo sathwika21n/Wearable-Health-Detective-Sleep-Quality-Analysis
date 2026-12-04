@@ -301,8 +301,11 @@ observed sleep per local wake date.
 Core sleep maps to light sleep. Unspecified sleep counts toward total sleep
 with a blank stage label. When overlapping records agree that you were asleep
 but disagree on the stage, that time also counts toward total sleep with a blank
-stage label. Sleep-versus-awake conflicts and uncovered intervals stay unknown.
-Awakening counts use adjacent, known five-minute stages. Nightly durations come
+stage label. If any observed sleep lacks a stage, the nightly light, deep, and
+REM totals are left blank so partial durations cannot trigger change flags.
+Sleep-versus-awake conflicts and uncovered intervals stay unknown.
+Awakening counts use adjacent, known five-minute sleep-to-awake states, including
+sleep with an unknown stage. Nightly durations come
 from the source intervals. Heart rate (bpm) and
 `heart_sdnn_ms` (milliseconds) average samples within each five-minute bin.
 `wrist_temperature_c` is the mean of available readings overlapping the sleep
