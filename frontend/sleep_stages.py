@@ -7,7 +7,7 @@ import math
 import pandas as pd
 import streamlit as st
 
-from ai_insights import HABIT_TIPS
+from insights import NightSummary
 
 
 STAGES = (
@@ -62,7 +62,9 @@ def stage_comparison(data: pd.DataFrame, night: str) -> tuple[pd.DataFrame, str 
     return pd.DataFrame(result), previous
 
 
-def show_sleep_stages(data: pd.DataFrame, night: str, use_ai: bool) -> None:
+def show_sleep_stages(
+    data: pd.DataFrame, night: str, use_ai: bool, summary: NightSummary, insight_source: str
+) -> None:
     st.markdown("### Understanding your sleep stages")
     try:
         stages, previous = stage_comparison(data, night)
@@ -90,14 +92,16 @@ def show_sleep_stages(data: pd.DataFrame, night: str, use_ai: bool) -> None:
         "[Wearable limitations (AASM)](https://aasm.org/advocacy/position-statements/consumer-sleep-technology/)"
     )
     if use_ai:
-        st.markdown("**General sleep habits**")
-        st.caption(
-            "These fixed, general suggestions are not AI-generated or stage-specific; "
-            "they do not guarantee changes in a particular stage."
-        )
-        for tip in ("consistent_schedule", "caffeine_timing", "bedroom_environment"):
-            st.markdown(f"- {HABIT_TIPS[tip]}")
-        st.caption(
-            "If sleep problems persist or affect daily life, consider speaking with a healthcare professional. "
-            "[Healthy sleep habits (NIH)](https://www.nhlbi.nih.gov/health/sleep-deprivation/healthy-sleep-habits)"
-        )
+        st.markdown("### AI-assisted highlights for this night")
+        if insight_source != "AI-generated":
+            st.info("AI feedback is unavailable for this night. The measurements and comparisons above are still available.")
+        elif not summary.timeline_details:
+            st.info("AI did not select a sleep or heart-rate highlight for this night. See Overview for its other feedback.")
+        else:
+            for sentence in summary.timeline_details:
+                st.markdown(f"- {sentence}")
+            st.caption(
+                "AI selected these checked observations and any general habit ideas for this night. "
+                "Habit ideas do not guarantee changes in a particular sleep stage. "
+                "These are not diagnoses or medical advice."
+            )

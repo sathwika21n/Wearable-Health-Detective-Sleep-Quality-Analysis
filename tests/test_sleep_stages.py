@@ -49,22 +49,50 @@ def test_first_night_has_no_prior_and_duplicate_or_wrong_units_fail():
         stage_comparison(data, "2020-01-04")
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_timeline_explanations_and_conditional_habits(enabled):
+@pytest.mark.parametrize(
+    ("enabled", "source", "expected"),
+    [
+        (False, "Rule-based", None),
+        (True, "AI-generated", "Deep sleep was shorter"),
+        (True, "Rule-based (AI unavailable)", "AI feedback is unavailable"),
+        (True, "Rule-based (AI fallback)", "AI feedback is unavailable"),
+    ],
+)
+def test_timeline_explanations_and_conditional_ai(enabled, source, expected):
     app = AppTest.from_string(f"""
 import pandas as pd
+from insights import NightSummary
 from sleep_stages import show_sleep_stages
 data = pd.DataFrame([
     ("2020-01-01", "total_sleep_min", "min", 400),
     ("2020-01-02", "total_sleep_min", "min", 420),
 ], columns=["night_date", "metric", "unit", "observed_value"])
-show_sleep_stages(data, "2020-01-02", {enabled})
+summary = NightSummary("summary", timeline_details=["Deep sleep was shorter"])
+show_sleep_stages(data, "2020-01-02", {enabled}, summary, {source!r})
 """)
     app.run(timeout=30)
     assert not app.exception
     assert any("previous recorded night, 2020-01-01" in item.value for item in app.caption)
     assert any("no single recommended duration" in item.value for item in app.caption)
     assert any("at least 7 hours" in item.value for item in app.markdown)
-    assert any("General sleep habits" in item.value for item in app.markdown) is enabled
-    if enabled:
-        assert any("not AI-generated or stage-specific" in item.value for item in app.caption)
+    assert any("AI-assisted highlights" in item.value for item in app.markdown) is enabled
+    text = [item.value for item in app.markdown] + [item.value for item in app.info]
+    if expected:
+        assert any(expected in value for value in text)
+    if source != "AI-generated":
+        assert not any("Deep sleep was shorter" in value for value in text)
+
+
+def test_ai_without_timeline_claim_explains_why():
+    app = AppTest.from_string("""
+import pandas as pd
+from insights import NightSummary
+from sleep_stages import show_sleep_stages
+data = pd.DataFrame([
+    ("2020-01-02", "total_sleep_min", "min", 420),
+], columns=["night_date", "metric", "unit", "observed_value"])
+show_sleep_stages(data, "2020-01-02", True, NightSummary("summary"), "AI-generated")
+""")
+    app.run(timeout=30)
+    assert not app.exception
+    assert any("did not select a sleep or heart-rate highlight" in item.value for item in app.info)
