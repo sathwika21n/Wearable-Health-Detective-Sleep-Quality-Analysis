@@ -9,7 +9,9 @@ from ai_insights import get_summary
 from charts import show_metric_comparison, show_night_timeline, show_temperature_trend
 from data_loader import GENERATED_PATH, load_dashboard_data
 from insights import DISCLAIMER, night_facts
+from peer_comparison import show_peer_comparison
 from report import build_participant_report, report_filename
+from sleep_stages import show_sleep_stages
 
 
 METRIC_LABELS = {
@@ -196,8 +198,8 @@ unavailable = selected[
     selected["status"].isin({"missing", "insufficient_history"})
     | selected["observed_value"].isna()
 ]
-overview_tab, metrics_tab, timeline_tab, temperature_tab, comparison_tab = st.tabs([
-    "Overview", "Metric details", "Night timeline", "Temperature trend", "Compare metrics",
+overview_tab, metrics_tab, timeline_tab, temperature_tab, comparison_tab, peers_tab = st.tabs([
+    "Overview", "Metric details", "Night timeline", "Temperature trend", "Compare metrics", "Compare participants",
 ])
 
 with overview_tab:
@@ -297,6 +299,7 @@ with metrics_tab:
 
 with timeline_tab:
     show_night_timeline(participant, night, changes)
+    show_sleep_stages(participant_data, night, use_ai)
 
 with temperature_tab:
     show_temperature_trend(
@@ -306,3 +309,7 @@ with temperature_tab:
 
 with comparison_tab:
     show_metric_comparison(participant_data, night)
+
+with peers_tab:
+    cohort_data = data.loc[data["baseline_window"].astype(str).eq(baseline_window)]
+    show_peer_comparison(cohort_data, participant)

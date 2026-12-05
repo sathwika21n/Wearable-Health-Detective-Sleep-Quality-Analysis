@@ -59,7 +59,7 @@ def test_dashboard_comparison_selects_metric_and_participant():
     app.run(timeout=30)
     assert not app.exception
     tabs = {tab.label: tab for tab in app.get("tab")}
-    assert set(tabs) == {"Overview", "Metric details", "Night timeline", "Temperature trend", "Compare metrics"}
+    assert set(tabs) == {"Overview", "Metric details", "Night timeline", "Temperature trend", "Compare metrics", "Compare participants"}
     assert any("What stood out" in item.value for item in tabs["Overview"].markdown)
     assert any("Changes to review" in item.value for item in tabs["Metric details"].markdown)
     assert any("Night timeline" in item.value for item in tabs["Night timeline"].markdown)

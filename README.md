@@ -322,6 +322,33 @@ rule; the shaded temperature band is a visual reference and is not
 necessarily that rule. The selected night's status and flag details appear
 above the chart.
 
+Under the **Night timeline**, the dashboard explains awake, light, deep, and
+REM labels and compares their recorded durations and total sleep with the
+previous recorded participant night, which may not be the previous calendar
+date. Missing values are not filled from older nights. Awake is not a sleep
+stage, and wearable stages are estimates. Stage durations vary with age and
+between nights; the dashboard does not present universal stage-duration targets.
+It cites the adult recommendation of at least seven hours of total sleep
+regularly, rather than assuming the participant's age or diagnosing a night.
+When AI insights are enabled, fixed general sleep-habit suggestions are shown
+there too; these are not AI-generated or guaranteed to change a specific stage.
+
+The **Compare participants** tab compares the selected participant's nightly
+measurements with other participants in the current dashboard data source and
+baseline-window selection. Select a metric and a date range for the selected
+participant. The chart shows only dates on which both the selected participant
+and at least one other participant have the measurement; the peer value is the
+mean of the other participants on that date. The summary averages those paired
+nights equally. Peer counts and membership may vary by night. The data does not
+include age or gender, so peers are not demographically matched. Temperature
+deviation is excluded because it is relative to each person's own baseline.
+These comparisons are descriptive, not medical advice or evidence of causation.
+
+To save a single-participant metric trend chart, run for example
+`python3 scripts/plot_metric_trend.py --participant par_16 --metric sleeping_hr_avg_bpm --window 14_days`.
+It reads `outputs/change_detection_results.csv` and writes charts under
+`outputs/metric_trend_charts/` by default.
+
 The dashboard can export a participant PDF summary from the sidebar. Choose a
 participant, baseline window, and report date range, then select **Download
 participant report (PDF)**. The report includes first-to-latest metric summaries,
