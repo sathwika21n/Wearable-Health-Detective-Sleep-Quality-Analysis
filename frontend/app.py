@@ -8,6 +8,7 @@ import streamlit as st
 from ai_insights import get_summary
 from charts import show_metric_comparison, show_night_timeline, show_temperature_trend
 from data_loader import GENERATED_PATH, load_dashboard_data
+from extras import extra_tab_names, show_extras
 from history import show_history
 from insights import DISCLAIMER, night_facts
 from report import build_participant_report, report_filename
@@ -197,8 +198,9 @@ unavailable = selected[
     selected["status"].isin({"missing", "insufficient_history"})
     | selected["observed_value"].isna()
 ]
-overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab = st.tabs([
+overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab, *extra_tabs = st.tabs([
     "Overview", "Metric details", "History", "Night timeline", "Temperature trend", "Compare metrics",
+    *extra_tab_names(),
 ])
 
 with overview_tab:
@@ -310,3 +312,10 @@ with temperature_tab:
 
 with comparison_tab:
     show_metric_comparison(participant_data, night)
+
+for extras_tab in extra_tabs:
+    with extras_tab:
+        show_extras(
+            participant, night, baseline_window, participant_data,
+            project_data=uploaded is None and GENERATED_PATH.exists(),
+        )
