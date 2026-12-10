@@ -10,7 +10,9 @@ from charts import show_metric_comparison, show_night_timeline, show_temperature
 from data_loader import GENERATED_PATH, load_dashboard_data, results_outdated
 from history import show_history
 from insights import DISCLAIMER, Fact, compared_with_usual, format_amount, night_facts, night_rarity
+from peer_comparison import show_peer_comparison
 from report import build_participant_report, report_filename
+from sleep_stages import show_sleep_stages
 
 
 METRIC_LABELS = {
@@ -68,7 +70,7 @@ st.set_page_config(page_title="Sleep Detective Dashboard", page_icon="🌙", lay
 st.title("🌙 Sleep Detective Dashboard")
 st.markdown(
     "See how one night's sleep compares with the same person's own recent nights. "
-    "A **change** is a measurement that was clearly different from usual. "
+    "A **change** means a measurement met the comparison rule. "
     "Changes are patterns in the data, not medical advice."
 )
 
@@ -81,7 +83,7 @@ with st.sidebar:
     if uploaded is not None:
         st.caption("Using uploaded CSV.")
     elif GENERATED_PATH.exists():
-        st.caption("Using the generated baseline and change-detection table.")
+        st.caption("Using the project's sleep data.")
     else:
         st.caption("Generated results not found; using documented sample data.")
 
@@ -92,7 +94,8 @@ with st.sidebar:
         value=False,
         help=(
             "Uses AI when an API key is available. "
-            "If AI is unavailable or fails, the dashboard automatically uses the rule-based summary."
+            "The selected night's measurements and recent values are sent to the configured AI provider. "
+            "If AI is unavailable or fails, the dashboard uses the standard summary."
         ),
     )
 
@@ -134,6 +137,7 @@ with night_choices:
         windows,
         index=windows.index(default_window),
         format_func=lambda value: WINDOW_LABELS.get(value, value.replace("_", " ").title()),
+        help="Choose how many previously recorded nights to use for comparison.",
     )
 participant_data = participant_data.loc[participant_data["baseline_window"].astype(str).eq(baseline_window)]
 dates = sorted(participant_data["night_date"].dropna().unique(), reverse=True)
@@ -189,13 +193,16 @@ with st.sidebar:
 st.subheader(f"Participant {participant} · Night of {pd.Timestamp(night).strftime('%B %d, %Y')}")
 
 changes = selected.loc[selected["status"].eq("change")]
-overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab = st.tabs([
-    "Overview", "Metric details", "History", "Night timeline", "Temperature trend", "Compare metrics",
+overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab, peers_tab = st.tabs([
+    "Overview", "Metric details", "History", "Night timeline", "Temperature trend",
+    "Compare metrics", "Compare participants",
 ])
 
 with overview_tab:
     facts = night_facts(selected, METRIC_LABELS)
-    night_summary, insight_source = get_summary(facts, use_ai=use_ai)
+    night_summary, insight_source = get_summary(
+        facts, use_ai=use_ai, history=participant_data, night=night
+    )
     with st.container(border=True):
         st.markdown("### What stood out")
         rarity = night_rarity(participant_data, night)
@@ -209,7 +216,13 @@ with overview_tab:
         left_out = [fact.label for fact in facts if fact.status == "change" and fact.label.casefold() not in written]
         if left_out:
             st.markdown(f"- Also changed: {', '.join(left_out)}.")
-        st.caption(f"{insight_source} summary. {DISCLAIMER}")
+        source_label = {
+            "Rule-based": "Standard summary",
+            "Rule-based (AI unavailable)": "Standard summary (AI unavailable)",
+            "Rule-based (AI fallback)": "Standard summary (AI could not provide a valid response)",
+            "AI-generated": "AI-assisted summary",
+        }.get(insight_source, insight_source)
+        st.caption(f"{source_label}. {DISCLAIMER}")
 
     st.markdown("### The night at a glance")
     by_metric = {fact.metric: fact for fact in facts}
@@ -242,7 +255,7 @@ with metrics_tab:
 
         show_metric_group(
             "Changes to review",
-            "Clearly different from this person's recent nights.",
+            "Different enough from recent nights to be flagged.",
             changed_metrics,
             "Nothing was clearly different from usual.",
         )
@@ -260,41 +273,44 @@ with metrics_tab:
                 "",
             )
 
-        if not changed_metrics.empty:
-            with st.expander("How these changes were flagged"):
-                st.caption("The values and rules behind each change, for anyone who wants to check them.")
-                details = changed_metrics.copy()
-                details["threshold"] = details.apply(
-                    lambda row: (
-                        f"|difference| ≥ {format_value(row['threshold_value'], row['unit'])}"
-                        if row["threshold_type"] == "absolute_difference" and pd.notna(row["threshold_value"])
-                        else f"|z-score| ≥ {row['threshold_value']:g}"
-                        if row["threshold_type"] == "absolute_z_score" and pd.notna(row["threshold_value"])
-                        else "—"
-                    ),
-                    axis=1,
-                )
-                details["metric"] = details["metric"].map(METRIC_LABELS).fillna(details["metric"])
-                details = details.rename(columns={
-                    "metric": "Metric", "observed_value": "Observed", "baseline_value": "Baseline",
-                    "difference": "Difference", "unit": "Unit", "baseline_window": "Baseline window",
-                    "threshold": "Applied threshold", "baseline_std": "Baseline SD",
-                    "z_score": "Z-score",
-                })
-                st.dataframe(
-                    details[[
-                        "Metric", "Observed", "Baseline", "Difference", "Unit", "Baseline window",
-                        "Applied threshold", "Baseline SD", "Z-score",
-                    ]].round(2),
-                    hide_index=True,
-                    use_container_width=True,
-                )
+        with st.expander("Technical details and source notes"):
+            st.caption(
+                "Difference = this night minus the comparison value. The z-score describes how far "
+                "a value is from its comparison average relative to the variation in previous nights."
+            )
+            details = selected.copy()
+            details["threshold"] = details.apply(
+                lambda row: (
+                    f"|difference| ≥ {format_value(row['threshold_value'], row['unit'])}"
+                    if row["threshold_type"] == "absolute_difference" and pd.notna(row["threshold_value"])
+                    else f"|z-score| ≥ {row['threshold_value']:g}"
+                    if row["threshold_type"] == "absolute_z_score" and pd.notna(row["threshold_value"])
+                    else "—"
+                ),
+                axis=1,
+            )
+            details["metric"] = details["metric"].map(METRIC_LABELS).fillna(details["metric"])
+            details = details.rename(columns={
+                "metric": "Metric", "observed_value": "Observed", "baseline_value": "Baseline",
+                "difference": "Difference", "unit": "Unit", "baseline_window": "Baseline window",
+                "threshold": "Applied threshold", "baseline_std": "Baseline SD",
+                "z_score": "Z-score", "message": "Details", "status": "Status",
+            })
+            st.dataframe(
+                details[[
+                    "Metric", "Observed", "Baseline", "Difference", "Unit", "Baseline window",
+                    "Applied threshold", "Baseline SD", "Z-score", "Status", "Details",
+                ]].round(2),
+                hide_index=True,
+                use_container_width=True,
+            )
 
 with history_tab:
     show_history(participant_data, participant, baseline_window, METRIC_LABELS, selected_night=night)
 
 with timeline_tab:
     show_night_timeline(participant, night, changes)
+    show_sleep_stages(participant_data, night, use_ai, night_summary, insight_source)
 
 with temperature_tab:
     show_temperature_trend(
@@ -304,3 +320,7 @@ with temperature_tab:
 
 with comparison_tab:
     show_metric_comparison(participant_data, night)
+
+with peers_tab:
+    cohort_data = data.loc[data["baseline_window"].astype(str).eq(baseline_window)]
+    show_peer_comparison(cohort_data, participant)
