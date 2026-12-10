@@ -129,8 +129,8 @@ def show_metric_comparison(data: pd.DataFrame, selected_night: str, *, available
     first_night = pd.Timestamp(pairs["night_date"].min()).strftime("%b %d, %Y")
     last_night = pd.Timestamp(pairs["night_date"].max()).strftime("%b %d, %Y")
     st.caption(
-        f"Paired nights: {len(pairs)} · {first_night} to {last_night}. "
-        "This uses all available nights for the selected participant and baseline-window selection, "
+        f"Nights with both measurements: {len(pairs)} · {first_night} to {last_night}. "
+        "This uses all available nights for the selected participant and comparison setting, "
         "not just the selected night or the previous 7, 14, or 30 nights."
     )
 
@@ -172,7 +172,7 @@ def show_metric_comparison(data: pd.DataFrame, selected_night: str, *, available
     line_note = " The dashed line summarizes the overall straight-line pattern." if has_correlation else ""
     st.caption(f"{selected_note}{line_note}")
     if not has_correlation:
-        st.info("A correlation is unavailable: at least 3 paired nights and variation in both measurements are needed.")
+        st.info("A pattern cannot be summarized without at least 3 nights with both measurements and variation in both.")
         return
 
     correlation = pairs[x_metric].corr(pairs[y_metric])
@@ -183,10 +183,11 @@ def show_metric_comparison(data: pd.DataFrame, selected_night: str, *, available
     else:
         relationship = f"On nights with higher {x_label}, {y_label} tends to be lower."
     st.markdown(f"**What these nights show:** {relationship}")
-    st.caption(
-        f"Pearson correlation r = {correlation:.2f} (from −1 to +1; values near 0 indicate little linear association). "
-        "This is an association, not evidence that one measurement causes the other."
-    )
+    st.caption("This pattern is an association, not evidence that one measurement causes the other.")
+    with st.expander("Technical details"):
+        st.caption(
+            f"Pearson correlation r = {correlation:.2f} (from −1 to +1; values near 0 indicate little linear association)."
+        )
 
 
 def night_signals(signals: pd.DataFrame, night_date: str) -> pd.DataFrame:
@@ -351,7 +352,7 @@ def temperature_trend_chart(nights: pd.DataFrame, threshold: float) -> alt.Layer
     band = base.mark_area(color=TEMPERATURE_COLOR, opacity=0.12).encode(
         y=alt.Y(
             "threshold_upper:Q",
-            title="Overall nightly temperature delta (°C)",
+            title="Nightly temperature difference (°C)",
             scale=alt.Scale(zero=False),
         ),
         y2="threshold_lower:Q",
@@ -362,7 +363,7 @@ def temperature_trend_chart(nights: pd.DataFrame, threshold: float) -> alt.Layer
         detail="segment:O",
         tooltip=[
             alt.Tooltip("night_label:N", title="Night"),
-            alt.Tooltip("observed_value:Q", title="Temperature delta (°C)", format=".2f"),
+            alt.Tooltip("observed_value:Q", title="Temperature difference (°C)", format=".2f"),
             alt.Tooltip("status:N", title="Change status"),
         ],
     )
@@ -370,7 +371,7 @@ def temperature_trend_chart(nights: pd.DataFrame, threshold: float) -> alt.Layer
         y="observed_value:Q",
         tooltip=[
             alt.Tooltip("night_label:N", title="Night"),
-            alt.Tooltip("observed_value:Q", title="Temperature delta (°C)", format=".2f"),
+            alt.Tooltip("observed_value:Q", title="Temperature difference (°C)", format=".2f"),
             alt.Tooltip("status:N", title="Change status"),
         ],
     )
@@ -380,7 +381,7 @@ def temperature_trend_chart(nights: pd.DataFrame, threshold: float) -> alt.Layer
         y="observed_value:Q",
         tooltip=[
             alt.Tooltip("night_label:N", title="Night"),
-            alt.Tooltip("observed_value:Q", title="Temperature delta (°C)", format=".2f"),
+            alt.Tooltip("observed_value:Q", title="Temperature difference (°C)", format=".2f"),
             alt.Tooltip("status:N", title="Change status"),
         ],
     )
@@ -397,26 +398,28 @@ def show_selected_temperature_status(row: pd.Series | None) -> None:
         details = []
         for column, label in [
             ("observed_value", "observed"),
-            ("baseline_value", "selected-window baseline"),
+            ("baseline_value", "comparison value"),
             ("difference", "difference"),
         ]:
             value = pd.to_numeric(row.get(column), errors="coerce")
             if pd.notna(value):
                 details.append(f"{label} {value:+.2f} °C")
-        threshold = pd.to_numeric(row.get("threshold_value"), errors="coerce")
-        z_score = pd.to_numeric(row.get("z_score"), errors="coerce")
-        if row.get("threshold_type") == "absolute_z_score" and pd.notna(threshold):
-            if pd.notna(z_score):
-                details.append(f"z-score {z_score:+.2f}")
-            details.append(f"flag rule |z-score| ≥ {threshold:g}")
-        elif row.get("threshold_type") == "absolute_difference" and pd.notna(threshold):
-            details.append(f"flag rule |difference| ≥ {threshold:g} °C")
         suffix = f" ({'; '.join(details)})" if details else ""
         st.warning(f"Temperature change detected for the selected night{suffix}.")
+        threshold = pd.to_numeric(row.get("threshold_value"), errors="coerce")
+        z_score = pd.to_numeric(row.get("z_score"), errors="coerce")
+        if pd.notna(threshold):
+            with st.expander("Technical temperature details"):
+                if row.get("threshold_type") == "absolute_z_score":
+                    if pd.notna(z_score):
+                        st.caption(f"Z-score: {z_score:+.2f}")
+                    st.caption(f"Change rule: |z-score| ≥ {threshold:g}")
+                elif row.get("threshold_type") == "absolute_difference":
+                    st.caption(f"Change rule: |difference| ≥ {threshold:g} °C")
     elif status == "normal":
         st.success("No temperature change was detected for the selected night.")
     elif status == "insufficient_history":
-        st.info("Temperature change cannot be assessed for the selected night: not enough baseline history.")
+        st.info("Temperature change cannot be assessed: not enough previous nights to compare.")
     else:
         st.info("Temperature change cannot be assessed for the selected night: measurement missing.")
 
@@ -429,7 +432,8 @@ def show_temperature_trend(
     use_participant_baselines: bool,
 ) -> None:
     """Render the selected participant's temperature trend for the chosen window."""
-    st.markdown("### Overall nightly temperature delta")
+    st.markdown("### Nightly temperature difference")
+    st.caption("This is how the wearable's nightly temperature differs from its personal reference, not an absolute temperature.")
     temperature = data.loc[
         data["participant_id"].eq(participant_id)
         & data["metric"].eq("temperature_delta_c")
@@ -494,12 +498,12 @@ def show_temperature_trend(
         temperature["baseline_value"] = temperature["participant_baseline_value"].combine_first(
             temperature["baseline_value"]
         )
-        baseline_label = "prior-10-night participant baseline (or selected-window baseline where unavailable)"
+        baseline_label = "your previous 10-night reference (or the selected comparison value where unavailable)"
     elif temperature["baseline_value"].isna().all():
         temperature["baseline_value"] = temperature["observed_value"].shift()
         baseline_label = "previous night's value"
     else:
-        baseline_label = "selected-window baseline"
+        baseline_label = "the selected comparison value"
 
     threshold = DEFAULT_TEMPERATURE_THRESHOLD_C
     if "threshold_value" in temperature:
@@ -514,9 +518,9 @@ def show_temperature_trend(
     flagged_nights = (temperature["status"].eq("change") & temperature["observed_value"].notna()).sum()
     st.caption(
         f"Each point is one overall nightly temperature value. Showing up to {window_nights} nights "
-        f"through {selected_date:%b %d, %Y}. The shaded band shows the {baseline_label} ±{threshold:g} °C. "
-        "It is a visual reference, not necessarily the selected window's flag rule. "
-        f"Red diamonds mark {flagged_nights} night(s) flagged by that rule. "
+        f"through {selected_date:%b %d, %Y}. The shaded band shows {baseline_label} ±{threshold:g} °C. "
+        "It is a visual guide and may not match the rule used to detect changes. "
+        f"Red diamonds mark {flagged_nights} night(s) where that rule detected a change. "
         "Gaps indicate nights without a temperature value."
     )
     st.altair_chart(temperature_trend_chart(temperature, threshold), use_container_width=True)

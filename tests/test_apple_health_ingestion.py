@@ -235,10 +235,11 @@ def test_dashboard_apple_source(apple_export, tmp_path, monkeypatch, has_tempera
     else:
         assert not charts_in(tabs["Temperature trend"])
         assert any("Wrist temperature is unavailable" in info.value for info in tabs["Temperature trend"].info)
-    assert any("Rule-based summary" in item.value for item in app.caption)
+    assert any("Standard summary." in item.value for item in tabs["Overview"].caption)
     app.toggle[0].set_value(True).run()
     assert not app.exception
-    assert any("Rule-based (AI unavailable)" in item.value for item in app.caption)
+    overview = next(tab for tab in app.get("tab") if tab.label == "Overview")
+    assert any("Standard summary (AI unavailable)" in item.value for item in overview.caption)
     widget("Data source").select("Oura / public dataset").run()
     assert not app.exception
     assert "par_apple" not in widget("Participant").options
