@@ -59,12 +59,18 @@ def test_dashboard_comparison_selects_metric_and_participant():
     app.run(timeout=30)
     assert not app.exception
     tabs = {tab.label: tab for tab in app.get("tab")}
-    assert set(tabs) == {"Overview", "Metric details", "Night timeline", "Temperature trend", "Compare metrics", "Compare participants"}
+    assert set(tabs) == {
+        "Overview", "Metric details", "History", "Night timeline", "Temperature trend",
+        "Compare metrics", "Compare participants",
+    }
     assert any("What stood out" in item.value for item in tabs["Overview"].markdown)
+    assert any("Your last 7 nights" in item.value for item in tabs["History"].markdown)
     assert any("Changes to review" in item.value for item in tabs["Metric details"].markdown)
     assert any("Night timeline" in item.value for item in tabs["Night timeline"].markdown)
+    assert any("Understanding your sleep stages" in item.value for item in tabs["Night timeline"].markdown)
     assert any("Nightly temperature difference" in item.value for item in tabs["Temperature trend"].markdown)
     assert any("Compare nightly metrics" in item.value for item in tabs["Compare metrics"].markdown)
+    assert any("Compare with other participants" in item.value for item in tabs["Compare participants"].markdown)
     details = next(item for item in tabs["Metric details"].expander if item.label == "Technical details and source notes")
     assert "Z-score" in details.dataframe[0].value.columns
     assert not any("Flag rule" in item.value for item in tabs["Metric details"].caption)

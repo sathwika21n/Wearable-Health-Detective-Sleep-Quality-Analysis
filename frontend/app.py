@@ -8,6 +8,7 @@ import streamlit as st
 from ai_insights import get_summary
 from charts import show_metric_comparison, show_night_timeline, show_temperature_trend
 from data_loader import GENERATED_PATH, load_dashboard_data
+from history import show_history
 from insights import DISCLAIMER, night_facts
 from peer_comparison import show_peer_comparison
 from report import build_participant_report, report_filename
@@ -190,8 +191,9 @@ unavailable = selected[
     selected["status"].isin({"missing", "insufficient_history"})
     | selected["observed_value"].isna()
 ]
-overview_tab, metrics_tab, timeline_tab, temperature_tab, comparison_tab, peers_tab = st.tabs([
-    "Overview", "Metric details", "Night timeline", "Temperature trend", "Compare metrics", "Compare participants",
+overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab, peers_tab = st.tabs([
+    "Overview", "Metric details", "History", "Night timeline", "Temperature trend",
+    "Compare metrics", "Compare participants",
 ])
 
 with overview_tab:
@@ -216,7 +218,7 @@ with overview_tab:
     summary_cols[0].metric("Measurements shown", len(selected))
     summary_cols[1].metric("Changes detected", len(changes))
     summary_cols[2].metric("Missing or not enough history", len(unavailable))
-    st.caption("Explore the other tabs for individual metrics, the night timeline, temperature, and comparisons.")
+    st.caption("Explore the other tabs for individual metrics, history, the night timeline, temperature, and comparisons.")
 
 with metrics_tab:
     if selected.empty:
@@ -297,6 +299,9 @@ with metrics_tab:
                     hide_index=True,
                     use_container_width=True,
                 )
+
+with history_tab:
+    show_history(participant_data, participant, baseline_window, METRIC_LABELS, selected_night=night)
 
 with timeline_tab:
     show_night_timeline(participant, night, changes)
