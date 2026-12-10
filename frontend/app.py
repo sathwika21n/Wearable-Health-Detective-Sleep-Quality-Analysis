@@ -10,7 +10,9 @@ from charts import show_metric_comparison, show_night_timeline, show_temperature
 from data_loader import GENERATED_PATH, load_dashboard_data
 from history import show_history
 from insights import DISCLAIMER, night_facts
+from peer_comparison import show_peer_comparison
 from report import build_participant_report, report_filename
+from sleep_stages import show_sleep_stages
 
 
 METRIC_LABELS = {
@@ -26,9 +28,9 @@ METRIC_LABELS = {
 }
 STATUS_LABELS = {
     "change": "Change detected",
-    "normal": "Within baseline range",
-    "missing": "Measurement missing",
-    "insufficient_history": "Insufficient history",
+    "normal": "No change detected",
+    "missing": "Measurement not recorded",
+    "insufficient_history": "Not enough previous nights to compare",
 }
 WINDOW_LABELS = {
     "1_day": "Previous night",
@@ -57,27 +59,17 @@ def show_metric_card(row: pd.Series) -> None:
 
     with st.container(border=True):
         st.markdown(f"**{label}**")
-        st.metric("Observed", observed)
+        st.metric("This night", observed)
         if status in {"missing", "insufficient_history"}:
             st.info(status_label)
-            if row["message"]:
-                st.caption(row["message"])
             if status == "insufficient_history":
                 used = int(row["baseline_nights"]) if pd.notna(row["baseline_nights"]) else 0
                 required = int(row["minimum_nights"]) if pd.notna(row["minimum_nights"]) else "—"
-                st.caption(f"Baseline history: {used} of {required} nights required.")
+                st.caption(f"Available previous nights: {used} of {required} needed.")
         else:
-            st.caption(f"Baseline: {baseline} · Difference: {diff}")
-            if pd.notna(row["threshold_value"]):
-                if row["threshold_type"] == "absolute_difference":
-                    st.caption(f"Flag rule: |difference| ≥ {format_value(row['threshold_value'], row['unit'])}")
-                elif row["threshold_type"] == "absolute_z_score":
-                    z_text = format_value(row["z_score"], "z")
-                    st.caption(f"Flag rule: |z-score| ≥ {row['threshold_value']:g} · Current z-score: {z_text}")
+            st.caption(f"Comparison value: {baseline} · Difference: {diff}")
             if status == "change":
                 st.warning(status_label, icon="⚠️")
-                if row["message"]:
-                    st.caption(row["message"])
             else:
                 st.success(status_label, icon="✅")
 
@@ -85,9 +77,9 @@ def show_metric_card(row: pd.Series) -> None:
 st.set_page_config(page_title="Sleep Detective Dashboard", page_icon="🌙", layout="wide")
 st.title("🌙 Sleep Detective Dashboard")
 st.markdown(
-    "This dashboard is for people exploring their wearable sleep data. A **change** means a "
-    "measurement crossed a rule when compared with the person's previous nights. "
-    "Flags are statistical or rule-based observations, not diagnoses or medical advice."
+    "Explore your wearable sleep data and see how a night compares with your previous nights. "
+    "A **change** means a measurement met the data's comparison rule; "
+    "it does not necessarily mean something is wrong. This is not medical advice."
 )
 
 with st.sidebar:
@@ -96,7 +88,7 @@ with st.sidebar:
     if uploaded is not None:
         st.caption("Using uploaded CSV.")
     elif GENERATED_PATH.exists():
-        st.caption("Using the generated baseline and change-detection table.")
+        st.caption("Using the project's sleep data.")
     else:
         st.caption("Generated results not found; using documented sample data.")
 
@@ -107,7 +99,8 @@ with st.sidebar:
         value=False,
         help=(
             "Uses AI when an API key is available. "
-            "If AI is unavailable or fails, the dashboard automatically uses the rule-based summary."
+            "The selected night's measurements and recent values are sent to the configured AI provider. "
+            "If AI is unavailable or fails, the dashboard uses the standard summary."
         ),
     )
 
@@ -134,10 +127,11 @@ if not windows:
 default_window = next((value for value in windows if value == "7_days"), windows[0])
 with st.sidebar:
     baseline_window = st.selectbox(
-        "Baseline window",
+        "Compare with",
         windows,
         index=windows.index(default_window),
         format_func=lambda value: WINDOW_LABELS.get(value, value.replace("_", " ").title()),
+        help="Choose how many previously recorded nights to use for comparison.",
     )
 participant_data = participant_data.loc[participant_data["baseline_window"].astype(str).eq(baseline_window)]
 dates = sorted(participant_data["night_date"].dropna().unique(), reverse=True)
@@ -190,15 +184,16 @@ except ValueError as exc:
         st.warning(f"PDF report unavailable: {exc}")
 
 st.subheader(f"Participant {participant} · Night of {pd.Timestamp(night).strftime('%B %d, %Y')}")
-st.caption("Units appear beside each observed value. Differences are observed minus baseline.")
+st.caption("Compare each measurement with the selected previous nights. Difference = this night minus the comparison value.")
 
 changes = selected.loc[selected["status"].eq("change")]
 unavailable = selected[
     selected["status"].isin({"missing", "insufficient_history"})
     | selected["observed_value"].isna()
 ]
-overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab = st.tabs([
-    "Overview", "Metric details", "History", "Night timeline", "Temperature trend", "Compare metrics",
+overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab, peers_tab = st.tabs([
+    "Overview", "Metric details", "History", "Night timeline", "Temperature trend",
+    "Compare metrics", "Compare participants",
 ])
 
 with overview_tab:
@@ -211,13 +206,19 @@ with overview_tab:
         st.markdown(f"**{night_summary.headline}**")
         for sentence in night_summary.details:
             st.markdown(f"- {sentence}")
-        st.caption(f"{insight_source} summary. {DISCLAIMER}")
+        source_label = {
+            "Rule-based": "Standard summary",
+            "Rule-based (AI unavailable)": "Standard summary (AI unavailable)",
+            "Rule-based (AI fallback)": "Standard summary (AI could not provide a valid response)",
+            "AI-generated": "AI-assisted summary",
+        }.get(insight_source, insight_source)
+        st.caption(f"{source_label}. {DISCLAIMER}")
 
     summary_cols = st.columns(3)
-    summary_cols[0].metric("Metrics shown", len(selected))
+    summary_cols[0].metric("Measurements shown", len(selected))
     summary_cols[1].metric("Changes detected", len(changes))
-    summary_cols[2].metric("Data gaps / short history", len(unavailable))
-    st.caption("Explore the other tabs for individual metrics, the night timeline, temperature, and comparisons.")
+    summary_cols[2].metric("Missing or not enough history", len(unavailable))
+    st.caption("Explore the other tabs for individual metrics, history, the night timeline, temperature, and comparisons.")
 
 with metrics_tab:
     if selected.empty:
@@ -249,13 +250,13 @@ with metrics_tab:
 
         show_metric_group(
             "Changes to review",
-            "These measurements crossed the selected change-detection rule and are the highest-priority items to review.",
+            "These measurements differed enough from the comparison to meet the data's change rule.",
             changed_metrics,
-            "No measurements crossed the change-detection rule for this night.",
+            "No changes were detected for this night.",
         )
         show_metric_group(
             "Within the usual range",
-            "These measurements were available and did not cross the selected change-detection rule.",
+            "These measurements were available and did not meet the data's change rule.",
             normal_metrics,
             "No measurements are available in this group.",
         )
@@ -266,10 +267,13 @@ with metrics_tab:
             "All displayed measurements have enough data for a comparison.",
         )
 
-        if not changed_metrics.empty:
-            with st.expander("Technical change-detection details"):
-                st.caption("This table is for reviewing the values and rules behind the change flags.")
-                details = changed_metrics.copy()
+        if not selected.empty:
+            with st.expander("Technical details and source notes"):
+                st.caption(
+                    "The z-score describes how far a value is from its comparison average relative to "
+                    "the variation in previous nights. The table shows the rules and notes supplied by the data."
+                )
+                details = selected.copy()
                 details["threshold"] = details.apply(
                     lambda row: (
                         f"|difference| ≥ {format_value(row['threshold_value'], row['unit'])}"
@@ -285,12 +289,12 @@ with metrics_tab:
                     "metric": "Metric", "observed_value": "Observed", "baseline_value": "Baseline",
                     "difference": "Difference", "unit": "Unit", "baseline_window": "Baseline window",
                     "threshold": "Applied threshold", "baseline_std": "Baseline SD",
-                    "z_score": "Z-score", "message": "Details",
+                    "z_score": "Z-score", "message": "Details", "status": "Status",
                 })
                 st.dataframe(
                     details[[
                         "Metric", "Observed", "Baseline", "Difference", "Unit", "Baseline window",
-                        "Applied threshold", "Baseline SD", "Z-score", "Details",
+                        "Applied threshold", "Baseline SD", "Z-score", "Status", "Details",
                     ]],
                     hide_index=True,
                     use_container_width=True,
@@ -301,6 +305,7 @@ with history_tab:
 
 with timeline_tab:
     show_night_timeline(participant, night, changes)
+    show_sleep_stages(participant_data, night, use_ai, night_summary, insight_source)
 
 with temperature_tab:
     show_temperature_trend(
@@ -310,3 +315,7 @@ with temperature_tab:
 
 with comparison_tab:
     show_metric_comparison(participant_data, night)
+
+with peers_tab:
+    cohort_data = data.loc[data["baseline_window"].astype(str).eq(baseline_window)]
+    show_peer_comparison(cohort_data, participant)
