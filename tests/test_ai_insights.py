@@ -160,6 +160,38 @@ def test_accepted_claims_are_written_from_templates():
     assert source == "AI-generated"
     assert summary.headline == summarize(facts()).headline
     assert summary.details == SHOWN
+    assert summary.timeline_details == [
+        SHOWN[0], SHOWN[1], SHOWN[3],
+        "General sleep habit to consider: " + HABIT_TIPS["wind_down"],
+    ]
+
+
+def test_timeline_feedback_tracks_selected_night_without_extra_requests():
+    client = FakeClient(NO_HISTORY_REPLY)
+    first, source = get_summary(facts(), use_ai=True, client=client)
+    changed = selected_night()
+    changed.loc[changed["metric"].eq("deep_sleep_min"), "observed_value"] = 80
+    changed.loc[changed["metric"].eq("deep_sleep_min"), "difference"] = -90
+    second, second_source = get_summary(night_facts(changed, LABELS), use_ai=True, client=client)
+    assert source == second_source == "AI-generated"
+    assert "1 h 32 min" in first.timeline_details[0]
+    assert "1 h 20 min" in second.timeline_details[0]
+    assert len(client.calls) == 2
+
+
+def test_timeline_omits_non_timeline_claims():
+    rows = pd.DataFrame([
+        row("temperature_delta_c", NIGHT, 0.9, "change", 0.1, 0.8, unit="°C"),
+    ])
+    payload = build_feedback_payload(night_facts(rows))
+    feedback = AIFeedback(
+        this_night=[("temperature_delta_c", "higher")],
+        habit_tips=[("wind_down", "temperature_delta_c")],
+    )
+    assert validate_feedback(feedback, payload) == []
+    summary = ai_insights.to_night_summary(feedback, "H", payload)
+    assert summary.details
+    assert summary.timeline_details == []
 
 
 def test_request_uses_strict_json_schema_limited_to_the_measurements_sent():

@@ -32,6 +32,7 @@ def app_with_extras():
 def test_extras_add_one_tab_and_can_be_hidden(app_with_extras):
     without = run_app({"extras": "off"})
     assert not without.exception and not app_with_extras.exception
+    assert "Compare participants" in tab_names(without)
     assert tab_names(app_with_extras) == [*tab_names(without), "Extras"]
     assert "Extras" not in tab_names(without)
 
