@@ -148,6 +148,7 @@ nights) and a night in the sidebar. The tabs show:
 - **Temperature trend:** temperature deviation across nights with flagged nights marked
 - **Compare metrics:** two measurements across nights with a plain-language description of how they relate
 - **Compare participants:** a measurement compared with other participants' averages on matching dates
+- **Extras:** includes the known-change test, which measures how often the flag rules catch simulated changes. Add `?extras=off` to the dashboard URL to hide this tab for your visit.
 
 The sidebar accepts an uploaded results CSV in the same format (try
 `frontend/sample_sleep_dashboard.csv`). It builds the participant PDF for the

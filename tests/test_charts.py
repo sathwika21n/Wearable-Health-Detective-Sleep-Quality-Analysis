@@ -60,10 +60,10 @@ def test_dashboard_comparison_selects_metric_and_participant():
     assert not app.exception
     assert next(widget for widget in app.selectbox if widget.label == "Data source").value == "Oura / public dataset"
     tabs = {tab.label: tab for tab in app.get("tab")}
-    assert set(tabs) == {
+    assert {
         "Overview", "Metric details", "History", "Night timeline", "Temperature trend",
         "Compare metrics", "Compare participants",
-    }
+    } <= tabs.keys()
     assert any("What stood out" in item.value for item in tabs["Overview"].markdown)
     assert any("The night at a glance" in item.value for item in tabs["Overview"].markdown)
     assert any("Your last 7 nights" in item.value for item in tabs["History"].markdown)

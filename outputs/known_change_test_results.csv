@@ -1,0 +1,25 @@
+metric,metric_label,unit,change,nights_tested,nights_caught,percent_caught
+sleeping_hr_avg_bpm,Sleeping heart rate,bpm,3.0,3358,966,28.8
+sleeping_hr_avg_bpm,Sleeping heart rate,bpm,5.0,3358,1863,55.5
+sleeping_hr_avg_bpm,Sleeping heart rate,bpm,8.0,3358,2750,81.9
+temperature_delta_c,Temperature deviation,°C,0.3,3363,1110,33.0
+temperature_delta_c,Temperature deviation,°C,0.5,3363,2134,63.5
+temperature_delta_c,Temperature deviation,°C,0.8,3363,3007,89.4
+total_sleep_min,Total sleep,min,-60.0,3487,532,15.3
+total_sleep_min,Total sleep,min,-90.0,3487,951,27.3
+total_sleep_min,Total sleep,min,-120.0,3487,1455,41.7
+deep_sleep_min,Deep sleep,min,-15.0,3461,293,8.5
+deep_sleep_min,Deep sleep,min,-30.0,3459,798,23.1
+deep_sleep_min,Deep sleep,min,-45.0,3438,1455,42.3
+rem_sleep_min,REM sleep,min,-30.0,3242,584,18.0
+rem_sleep_min,REM sleep,min,-45.0,2870,850,29.6
+rem_sleep_min,REM sleep,min,-60.0,2395,1034,43.2
+light_sleep_min,Light sleep,min,-60.0,3486,1027,29.5
+light_sleep_min,Light sleep,min,-90.0,3434,1751,51.0
+light_sleep_min,Light sleep,min,-120.0,3283,2225,67.8
+awake_min,Awake time,min,30.0,3482,880,25.3
+awake_min,Awake time,min,45.0,3482,1506,43.3
+awake_min,Awake time,min,60.0,3482,2081,59.8
+observed_awakenings_count,Observed awakenings,count,1.0,3487,339,9.7
+observed_awakenings_count,Observed awakenings,count,2.0,3487,891,25.6
+observed_awakenings_count,Observed awakenings,count,3.0,3487,1630,46.7

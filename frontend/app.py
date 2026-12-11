@@ -11,6 +11,7 @@ from data_loader import (
     APPLE_SOURCE, GENERATED_PATH, OURA_SOURCE, apple_output_directory,
     load_apple_nightly_features, load_dashboard_data, results_outdated,
 )
+from extras import extra_tab_names, show_extras
 from history import show_history
 from insights import DISCLAIMER, Fact, compared_with_usual, format_amount, night_facts, night_rarity
 from peer_comparison import show_peer_comparison
@@ -219,9 +220,12 @@ with st.sidebar:
 st.subheader(f"Participant {participant} · Night of {pd.Timestamp(night).strftime('%B %d, %Y')}")
 
 changes = selected.loc[selected["status"].eq("change")]
-overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab, peers_tab = st.tabs([
+(
+    overview_tab, metrics_tab, history_tab, timeline_tab,
+    temperature_tab, comparison_tab, peers_tab, *extra_tabs,
+) = st.tabs([
     "Overview", "Metric details", "History", "Night timeline", "Temperature trend",
-    "Compare metrics", "Compare participants",
+    "Compare metrics", "Compare participants", *extra_tab_names(),
 ])
 
 with overview_tab:
@@ -369,3 +373,10 @@ with comparison_tab:
 with peers_tab:
     cohort_data = data.loc[data["baseline_window"].astype(str).eq(baseline_window)]
     show_peer_comparison(cohort_data, participant)
+
+for extras_tab in extra_tabs:
+    with extras_tab:
+        show_extras(
+            participant, night, baseline_window, participant_data,
+            project_data=not is_apple and uploaded is None and GENERATED_PATH.exists(),
+        )
