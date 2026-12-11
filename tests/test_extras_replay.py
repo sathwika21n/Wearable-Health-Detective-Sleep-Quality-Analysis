@@ -62,3 +62,9 @@ def test_changing_the_sidebar_stops_a_running_replay():
     app.run()
     assert not app.exception
     assert app.session_state["extras_replay_playing"] is None
+
+
+def test_half_hour_time_zones_are_kept():
+    signals = make_signals(["light", "deep"], start="2026-01-01 18:30")  # 00:00 at UTC+5:30
+    readings = local_night(signals, "2026-01-02", 0.0)
+    assert readings["start"].min() == pd.Timestamp("2026-01-02 00:00")

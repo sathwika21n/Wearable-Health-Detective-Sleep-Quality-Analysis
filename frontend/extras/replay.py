@@ -33,8 +33,9 @@ def local_night(signals: pd.DataFrame, night: str, bedtime: float) -> pd.DataFra
         return readings
     bedtime_local = pd.Timestamp(night) + pd.Timedelta(hours=bedtime)
     # The recording starts at bedtime, so the gap between the two clocks is the time zone.
-    hours = round((bedtime_local - readings["start"].min()).total_seconds() / 3600)
-    readings[["start", "end"]] += pd.Timedelta(hours=hours)
+    # Real time zones are whole multiples of 15 minutes (UTC+5:30, UTC+5:45), so round to that.
+    minutes = 15 * round((bedtime_local - readings["start"].min()).total_seconds() / 900)
+    readings[["start", "end"]] += pd.Timedelta(minutes=minutes)
     return readings
 
 
