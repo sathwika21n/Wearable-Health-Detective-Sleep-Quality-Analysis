@@ -22,8 +22,11 @@ MIDDLE_COLOR = "#8a8984"
 
 
 def minutes_off(bedtimes: np.ndarray) -> float:
-    """Average distance, in minutes, from the middle bedtime."""
-    return float(np.mean(np.abs(bedtimes - np.median(bedtimes))) * 60)
+    """Average distance, in minutes, from the middle bedtime, using only recorded bedtimes."""
+    recorded = bedtimes[np.isfinite(bedtimes)]
+    if len(recorded) < MINIMUM_NIGHTS:
+        return float("nan")
+    return float(np.mean(np.abs(recorded - np.median(recorded))) * 60)
 
 
 def add_regularity(nights: pd.DataFrame) -> pd.DataFrame:
@@ -54,6 +57,7 @@ def compared_with_self(minutes: float, usual: float) -> str:
 
 
 def bedtime_chart(rows: pd.DataFrame, night: str) -> alt.LayerChart:
+    rows = rows.dropna(subset=["bedtime"])
     rows = rows.assign(night=pd.to_datetime(rows["night_date"]), bed_text=rows["bedtime"].map(clock))
     y = alt.Y(
         "bedtime:Q", title="Bedtime", scale=alt.Scale(zero=False),
@@ -85,7 +89,7 @@ def show(selection) -> None:
     minutes = recent["minutes_off"].iloc[-1]
     typical = nights.groupby("participant_id")["minutes_off"].median().dropna()
     st.markdown(
-        f"Over your last {len(recent)} recorded nights you usually went to bed around "
+        f"Over your last {int(recent['bedtime'].notna().sum())} recorded nights you usually went to bed around "
         f"**{clock(recent['bedtime'].median())}**, give or take **{minutes:.0f} minutes**."
     )
     sentences = [compared_with_others(minutes, typical)]

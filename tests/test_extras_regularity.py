@@ -29,3 +29,9 @@ def test_wording():
     assert "about as regular" in compared_with_others(55, typical)
     assert "about the same" in compared_with_self(50, 55)
     assert "less regular than usual for you" in compared_with_self(80, 55)
+
+
+def test_one_blank_bedtime_does_not_hide_the_result():
+    bedtimes = np.array([1.0, 1.5, 0.5] * 4 + [1.0, np.nan])
+    assert not np.isnan(minutes_off(bedtimes))
+    assert np.isnan(minutes_off(np.array([1.0] * 6 + [np.nan] * 8)))
