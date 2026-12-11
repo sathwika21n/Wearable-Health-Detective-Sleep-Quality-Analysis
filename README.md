@@ -617,6 +617,12 @@ configured AI provider and asks for three kinds of feedback as structured JSON:
 
 The model never writes text that reaches the screen. It replies with structured claims only: which measurements to mention and the direction of each (higher, lower, usual, not enough history, missing), which changes happened on the same night, recent-nights patterns from a fixed list (for example "lower than on any previous night"), and habit tip ids tied to a measurement that changed. Every claim is checked against the data (the direction must match the measurement's status and the sign of its difference, a pattern must hold for the previous values, recent-night claims need history), and the sentences are then written from templates with the data's own values. A reply with any wrong claim, or anything outside the response schema, is thrown away. Any failed check, error or timeout falls back to the rule-based summary. Accepted replies are cached in memory, so changing other controls doesn't call the API again for the same night. The tests in `tests/test_ai_insights.py` use a fake client and need no key.
 
+Feedback for chosen nights can be saved ahead of time, so those nights work without internet or a key. `outputs/saved_ai_feedback.json` has the demo nights (par_17 on 2020-01-30, 2020-04-11 and 2020-04-12, compared with the previous 7 nights), and the dashboard labels them "Pre-generated AI". Only the checked claims are saved, and they are checked against the data again each time, so a saved night whose results have changed is skipped. To save more nights:
+
+```bash
+python scripts/save_ai_feedback.py par_17 2020-04-11 2020-04-12
+```
+
 To enable AI insights:
 1. Copy `.env.example` to `.env`
 2. Add your OpenAI API key to `.env`
@@ -631,7 +637,7 @@ Free models can be busy, slow or removed, so `OPENAI_FALLBACK_MODELS` can list b
 
 ```
 OPENAI_MODEL=baidu/ernie-5.5-flash-preview:free
-OPENAI_FALLBACK_MODELS=particle-ai/particle-1:free,inclusionai/ling-3.2-flash:free
+OPENAI_FALLBACK_MODELS=particle-ai/particle-1:free
 ```
 
 A wrong or revoked key skips the backups, since every model would fail the same way. A 403 for one model (for example a model the key isn't allowed to use) moves on to the next one. Once any model's reply is accepted for a night, it is reused on reruns.
