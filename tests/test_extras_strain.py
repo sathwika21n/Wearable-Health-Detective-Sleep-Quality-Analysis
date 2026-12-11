@@ -7,7 +7,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frontend"))
 
-from extras.strain import add_strain, expected_by_chance  # noqa: E402
+from extras.strain import add_strain, expected_by_chance, signal_sentence  # noqa: E402
 
 
 def make_nights(**last_night):
@@ -47,3 +47,12 @@ def test_expected_by_chance_multiplies_the_shares():
 def test_text_never_mentions_illness():
     text = (Path(__file__).resolve().parents[1] / "frontend" / "extras" / "strain.py").read_text(encoding="utf-8").lower()
     assert not any(word in text for word in ("illness", " ill ", "sick", "infection", "fever"))
+
+
+def test_card_tells_a_small_rise_apart_from_no_rise():
+    row = pd.Series({"heart_rate": 54.0, "heart_rate_usual": 53.0, "heart_rate_moved": False})
+    assert signal_sentence(row, "heart_rate") == "A little higher than usual, not enough to count"
+    lower = row.copy(); lower["heart_rate"] = 52.0
+    assert signal_sentence(lower, "heart_rate") == "Not higher than usual"
+    moved = row.copy(); moved["heart_rate_moved"] = True
+    assert signal_sentence(moved, "heart_rate").startswith("**Higher than usual**")

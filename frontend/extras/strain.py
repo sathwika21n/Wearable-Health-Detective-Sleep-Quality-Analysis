@@ -55,6 +55,17 @@ def expected_by_chance(nights: pd.DataFrame) -> float:
     return expected
 
 
+def signal_sentence(row: pd.Series, column: str) -> str:
+    """Which way the signal moved, and whether that was far enough to count toward the alert."""
+    direction = SIGNALS[column][3]
+    word = "higher" if direction > 0 else "lower"
+    if row[f"{column}_moved"]:
+        return f"**{word.capitalize()} than usual**, enough to count"
+    if (row[column] - row[f"{column}_usual"]) * direction > 0:
+        return f"A little {word} than usual, not enough to count"
+    return f"Not {word} than usual"
+
+
 def show_signal(row: pd.Series, column: str) -> None:
     name, unit, decimals, direction = SIGNALS[column]
     if column == "temperature":
@@ -62,8 +73,7 @@ def show_signal(row: pd.Series, column: str) -> None:
     else:
         value, usual = f"{row[column]:.{decimals}f} {unit}", f"{row[f'{column}_usual']:.{decimals}f} {unit}"
     st.metric(name, value)
-    word = "higher" if direction > 0 else "lower"
-    st.markdown(f"**{word.capitalize()} than usual**" if row[f"{column}_moved"] else f"Not {word} than usual")
+    st.markdown(signal_sentence(row, column))
     st.caption(f"Usual lately: {usual}")
 
 
