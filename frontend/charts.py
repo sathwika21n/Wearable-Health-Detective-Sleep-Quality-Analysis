@@ -14,6 +14,9 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 ALIGNED_DIR = PROJECT_DIR / "aligned_data"
 BASELINES_PATH = PROJECT_DIR / "outputs" / "participant_baselines.csv"
 EPOCH = pd.Timedelta(minutes=5)
+# The public dataset's timestamps are in UTC; its recorded local bedtimes match Pacific time.
+LOCAL_TIMEZONE = "America/Los_Angeles"
+CLOCK_FORMAT = "%-I:%M %p"
 # Samples further apart than this are treated as a gap instead of being joined.
 GAP_TOLERANCE = pd.Timedelta(minutes=5, seconds=30)
 STAGE_ORDER = ["Awake", "REM", "Light", "Deep"]
@@ -204,6 +207,19 @@ def night_signals(signals: pd.DataFrame, night_date: str) -> pd.DataFrame:
     return night[["start", "end", "stage", "heart_rate", "segment"]].reset_index(drop=True)
 
 
+def in_local_time(night: pd.DataFrame, timezone: str = LOCAL_TIMEZONE) -> pd.DataFrame:
+    """Shift a night's UTC times to the clock the person saw when they went to bed.
+
+    The whole night uses its first sample's offset, so a clock change during the
+    night can't make times overlap or leave a false gap.
+    """
+    if night.empty:
+        return night
+    first = pd.Timestamp(night["start"].min())
+    offset = first.tz_localize("UTC").tz_convert(timezone).utcoffset()
+    return night.assign(start=night["start"] + offset, end=night["end"] + offset)
+
+
 def stage_runs(night: pd.DataFrame) -> pd.DataFrame:
     """Merge consecutive epochs with the same stage into one block per uninterrupted run."""
     staged = night.dropna(subset=["stage"])
@@ -251,10 +267,12 @@ def timeline_highlights(flagged: pd.DataFrame | None) -> dict:
     return result
 
 
-def timeline_chart(night: pd.DataFrame, highlights: dict | None = None) -> alt.LayerChart:
+def timeline_chart(
+    night: pd.DataFrame, highlights: dict | None = None, time_label: str = "Time (UTC)"
+) -> alt.LayerChart:
     """Layer sleep-stage blocks with a heart-rate line on its own axis."""
     highlights = highlights or timeline_highlights(None)
-    time_axis = alt.X("start:T", title="Time (UTC)", axis=alt.Axis(format="%H:%M"))
+    time_axis = alt.X("start:T", title=time_label, axis=alt.Axis(format=CLOCK_FORMAT))
     stages = (
         alt.Chart(stage_runs(night))
         .mark_rect()
@@ -269,8 +287,8 @@ def timeline_chart(night: pd.DataFrame, highlights: dict | None = None) -> alt.L
             ),
             tooltip=[
                 alt.Tooltip("stage:N", title="Stage"),
-                alt.Tooltip("start:T", title="From (UTC)", format="%H:%M"),
-                alt.Tooltip("end:T", title="To (UTC)", format="%H:%M"),
+                alt.Tooltip("start:T", title="From", format=CLOCK_FORMAT),
+                alt.Tooltip("end:T", title="To", format=CLOCK_FORMAT),
                 alt.Tooltip("minutes:Q", title="Minutes", format=".0f"),
             ],
         )
@@ -312,7 +330,7 @@ def timeline_chart(night: pd.DataFrame, highlights: dict | None = None) -> alt.L
     # Invisible points give each 5-minute heart-rate sample its own hover tooltip.
     heart_rate_points = heart_rate_data.mark_point(filled=True, size=60, opacity=0).encode(
         tooltip=[
-            alt.Tooltip("start:T", title="Time (UTC)", format="%H:%M"),
+            alt.Tooltip("start:T", title=time_label, format=CLOCK_FORMAT),
             alt.Tooltip("heart_rate:Q", title="Heart rate (bpm)"),
             alt.Tooltip("stage:N", title="Stage"),
         ],
@@ -528,12 +546,13 @@ def show_temperature_trend(
 
 def show_night_timeline(
     participant_id: str, night_date: str, flagged: pd.DataFrame | None = None,
-    *, aligned_dir: Path | None = None,
+    *, aligned_dir: Path | None = None, timezone: str | None = LOCAL_TIMEZONE,
 ) -> None:
     """Render the timeline section for the selected participant and night.
 
     flagged holds the night's change rows; the stages and heart rate they
-    refer to are pointed out on the chart.
+    refer to are pointed out on the chart. Times are shown in timezone, or in
+    UTC when it is None.
     """
     st.markdown("### Night timeline")
     signals = load_participant_signals(str(participant_id), aligned_dir)
@@ -544,6 +563,8 @@ def show_night_timeline(
     if night.empty:
         st.info("No 5-minute samples were recorded for this night.")
         return
+    if timezone is not None:
+        night = in_local_time(night, timezone)
     st.caption(
         "Colored blocks show the sleep stage through the night (5-minute resolution); the red line is heart rate. "
         "Hover for times and values. Gaps mean no data was recorded."
@@ -563,5 +584,5 @@ def show_night_timeline(
             "Hover over a highlight for the values."
         )
     if highlights["elsewhere"]:
-        st.caption(f"Also flagged this night, shown in the cards below: {', '.join(highlights['elsewhere'])}.")
-    st.altair_chart(timeline_chart(night, highlights), use_container_width=True)
+        st.caption(f"Also flagged this night, shown in the Metric details tab: {', '.join(highlights['elsewhere'])}.")
+    st.altair_chart(timeline_chart(night, highlights, "Local time" if timezone else "Time (UTC)"), use_container_width=True)
