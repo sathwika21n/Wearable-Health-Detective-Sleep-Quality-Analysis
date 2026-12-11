@@ -141,16 +141,18 @@ files. `run.py` exits with the dashboard's exit code, so a failed start is visib
 Choose a participant, a baseline window (previous night, or the previous 7, 14 or 30
 nights) and a night in the sidebar. The tabs show:
 
-- **Overview:** a "What stood out" summary of the night, and counts of changes and data gaps
-- **Metric details:** every measurement with its value, baseline, difference and the rule that flagged it
+- **Overview:** key measurements at a glance, what stood out, and how common that many changes were when enough nights are available
+- **Metric details:** plain-language comparisons for each measurement, with values, flag rules and source notes in an expander
 - **History:** a measurement trend across recorded nights with flagged changes and a 7-night summary
-- **Night timeline:** the night's sleep stages with heart rate overlaid, flagged measurements, and stage durations compared with the previous recorded night
+- **Night timeline:** the night's sleep stages and heart rate in local time, with flagged measurements and stage durations compared with the previous recorded night
 - **Temperature trend:** temperature deviation across nights with flagged nights marked
 - **Compare metrics:** two measurements across nights with a plain-language description of how they relate
 - **Compare participants:** a measurement compared with other participants' averages on matching dates
 
-The sidebar also downloads a participant PDF report for a date range, and accepts an
-uploaded results CSV in the same format (try `frontend/sample_sleep_dashboard.csv`).
+The sidebar accepts an uploaded results CSV in the same format (try
+`frontend/sample_sleep_dashboard.csv`). It builds the participant PDF for the
+selected date range only when you download it. If generated results are missing
+or out of date, the dashboard prompts you to run `python run.py`.
 
 ### Running steps by hand
 

@@ -72,9 +72,9 @@ def show_metric_cards(facts: list[Fact]) -> None:
 st.set_page_config(page_title="Sleep Detective Dashboard", page_icon="🌙", layout="wide")
 st.title("🌙 Sleep Detective Dashboard")
 st.markdown(
-    "Explore your wearable sleep data and see how a night compares with your previous nights. "
-    "A **change** means a measurement met the data's comparison rule; "
-    "it does not necessarily mean something is wrong. This is not medical advice."
+    "See how one night's sleep compares with the same person's own recent nights. "
+    "A **change** means a measurement met the comparison rule. "
+    "Changes are patterns in the data, not medical advice."
 )
 
 # Filled in below, but shown first because it is what people change most.
@@ -217,7 +217,6 @@ with st.sidebar:
         st.warning("PDF report unavailable: there are no nights in the selected date range.")
 
 st.subheader(f"Participant {participant} · Night of {pd.Timestamp(night).strftime('%B %d, %Y')}")
-st.caption("Compare each measurement with the selected previous nights. Difference = this night minus the comparison value.")
 
 changes = selected.loc[selected["status"].eq("change")]
 overview_tab, metrics_tab, history_tab, timeline_tab, temperature_tab, comparison_tab, peers_tab = st.tabs([
@@ -254,7 +253,7 @@ with overview_tab:
     st.markdown("### The night at a glance")
     by_metric = {fact.metric: fact for fact in facts}
     show_metric_cards([by_metric[metric] for metric in GLANCE_METRICS if metric in by_metric])
-    st.caption("Explore the other tabs for every measurement, history, the night timeline, temperature, and comparisons.")
+    st.caption("The other tabs have every measurement, past nights, the night's timeline, temperature and comparisons.")
 
 with metrics_tab:
     if is_apple:
@@ -287,20 +286,20 @@ with metrics_tab:
 
         show_metric_group(
             "Changes to review",
-            "These measurements differed enough from the comparison to meet the data's change rule.",
+            "Different enough from recent nights to be flagged.",
             changed_metrics,
-            "No changes were detected for this night.",
+            "Nothing was clearly different from usual.",
         )
         show_metric_group(
-            "Within the usual range",
-            "These measurements were available and did not meet the data's change rule.",
+            "About the same as usual",
+            "Within the range of this person's recent nights.",
             normal_metrics,
-            "No measurements are available in this group.",
+            "No measurements are in this group.",
         )
         if not unavailable_metrics.empty:
             show_metric_group(
-                "Missing data or not enough history",
-                "These measurements could not be compared reliably because a value is missing or there are too few prior nights.",
+                "Couldn't be compared",
+                "A value is missing, or there aren't enough earlier nights yet.",
                 unavailable_metrics,
                 "",
             )
@@ -308,8 +307,8 @@ with metrics_tab:
         if not selected.empty:
             with st.expander("Technical details and source notes"):
                 st.caption(
-                    "The z-score describes how far a value is from its comparison average relative to "
-                    "the variation in previous nights. The table shows the rules and notes supplied by the data."
+                    "Difference = this night minus the comparison value. The z-score describes how far "
+                    "a value is from its comparison average relative to the variation in previous nights."
                 )
                 details = selected.copy()
                 details["threshold"] = details.apply(
@@ -333,7 +332,7 @@ with metrics_tab:
                     details[[
                         "Metric", "Observed", "Baseline", "Difference", "Unit", "Baseline window",
                         "Applied threshold", "Baseline SD", "Z-score", "Status", "Details",
-                    ]],
+                    ]].round(2),
                     hide_index=True,
                     use_container_width=True,
                 )
