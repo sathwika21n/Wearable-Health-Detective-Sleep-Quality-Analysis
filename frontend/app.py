@@ -6,14 +6,14 @@ import pandas as pd
 import streamlit as st
 
 from ai_insights import get_summary
-from charts import show_metric_comparison, show_night_timeline, show_temperature_trend
+from charts import LOCAL_TIMEZONE, show_metric_comparison, show_night_timeline, show_temperature_trend
 from data_loader import (
     APPLE_SOURCE, GENERATED_PATH, OURA_SOURCE, apple_output_directory,
-    load_apple_nightly_features, load_dashboard_data,
+    load_apple_nightly_features, load_dashboard_data, results_outdated,
 )
 from extras import extra_tab_names, show_extras
 from history import show_history
-from insights import DISCLAIMER, night_facts
+from insights import DISCLAIMER, Fact, compared_with_usual, format_amount, night_facts, night_rarity
 from peer_comparison import show_peer_comparison
 from report import build_participant_report, report_filename
 from sleep_stages import show_sleep_stages
@@ -30,12 +30,15 @@ METRIC_LABELS = {
     "hrv_rmssd_ms": "Heart rate variability (RMSSD)",
     "temperature_delta_c": "Temperature deviation",
 }
-STATUS_LABELS = {
-    "change": "Change detected",
-    "normal": "No change detected",
-    "missing": "Measurement not recorded",
-    "insufficient_history": "Not enough previous nights to compare",
+STATUS_BADGES = {
+    "change": ":orange-background[Changed]",
+    "normal": ":green-background[Usual]",
+    "missing": ":gray-background[No data]",
+    "insufficient_history": ":gray-background[Too early to tell]",
 }
+RARITY_COLORS = {"usual": "green", "uncommon": "blue", "unusual": "orange"}
+# Shown on the Overview for every night, whether or not they changed.
+GLANCE_METRICS = ["total_sleep_min", "deep_sleep_min", "sleeping_hr_avg_bpm", "temperature_delta_c"]
 WINDOW_LABELS = {
     "1_day": "Previous night",
     "7_days": "Previous 7 nights",
@@ -52,39 +55,31 @@ def format_value(value, unit: str) -> str:
     return f"{shown} {unit}".strip()
 
 
-def show_metric_card(row: pd.Series) -> None:
-    metric = str(row["metric"])
-    label = METRIC_LABELS.get(metric, metric.replace("_", " ").title())
-    status = str(row["status"])
-    observed = format_value(row["observed_value"], row["unit"])
-    baseline = format_value(row["baseline_value"], row["unit"])
-    diff = format_value(row["difference"], row["unit"])
-    status_label = STATUS_LABELS.get(status, status.replace("_", " ").title() or "Status unavailable")
-
+def show_metric_card(fact: Fact) -> None:
     with st.container(border=True):
-        st.markdown(f"**{label}**")
-        st.metric("This night", observed)
-        if status in {"missing", "insufficient_history"}:
-            st.info(status_label)
-            if status == "insufficient_history":
-                used = int(row["baseline_nights"]) if pd.notna(row["baseline_nights"]) else 0
-                required = int(row["minimum_nights"]) if pd.notna(row["minimum_nights"]) else "—"
-                st.caption(f"Available previous nights: {used} of {required} needed.")
-        else:
-            st.caption(f"Comparison value: {baseline} · Difference: {diff}")
-            if status == "change":
-                st.warning(status_label, icon="⚠️")
-            else:
-                st.success(status_label, icon="✅")
+        st.markdown(f"**{fact.label}**  \n{STATUS_BADGES.get(fact.status, '')}")
+        value = "—" if fact.observed is None else format_amount(fact.observed, fact.unit)
+        st.metric(fact.label, value, label_visibility="collapsed")
+        st.caption(compared_with_usual(fact))
+
+
+def show_metric_cards(facts: list[Fact]) -> None:
+    for start in range(0, len(facts), 4):
+        for card, fact in zip(st.columns(4), facts[start:start + 4]):
+            with card:
+                show_metric_card(fact)
 
 
 st.set_page_config(page_title="Sleep Detective Dashboard", page_icon="🌙", layout="wide")
 st.title("🌙 Sleep Detective Dashboard")
 st.markdown(
-    "Explore your wearable sleep data and see how a night compares with your previous nights. "
-    "A **change** means a measurement met the data's comparison rule; "
-    "it does not necessarily mean something is wrong. This is not medical advice."
+    "See how one night's sleep compares with the same person's own recent nights. "
+    "A **change** means a measurement met the comparison rule. "
+    "Changes are patterns in the data, not medical advice."
 )
+
+# Filled in below, but shown first because it is what people change most.
+night_choices = st.sidebar.container()
 
 with st.sidebar:
     source = st.selectbox("Data source", [OURA_SOURCE, APPLE_SOURCE])
@@ -131,8 +126,22 @@ if data.empty:
         st.warning("No dashboard records are available in this file.")
     st.stop()
 
+if not is_apple and uploaded is None and not GENERATED_PATH.exists():
+    st.warning(
+        "This is sample data, because the real results haven't been built yet. "
+        "To build them, run `python run.py` in the project folder."
+    )
+elif not is_apple and uploaded is None and results_outdated():
+    st.warning(
+        "These results are older than the data they come from. "
+        "To update them, run `python run.py` in the project folder."
+    )
+
 with st.sidebar:
     st.caption(f"Source: `{source_name}` · {len(data):,} metric records")
+
+with night_choices:
+    st.header("Choose a night")
     participants = sorted(data["participant_id"].unique())
     participant = st.selectbox("Participant", participants)
 
@@ -149,7 +158,7 @@ if not windows:
     st.warning("No baseline-window values are available for this participant.")
     st.stop()
 default_window = next((value for value in windows if value == "7_days"), windows[0])
-with st.sidebar:
+with night_choices:
     baseline_window = st.selectbox(
         "Compare with",
         windows,
@@ -166,6 +175,8 @@ if not dates:
 range_start = pd.Timestamp(min(dates)).date()
 range_end = pd.Timestamp(max(dates)).date()
 with st.sidebar:
+    st.divider()
+    st.header("Report")
     report_range = st.date_input(
         "PDF report date range",
         value=(range_start, range_end),
@@ -178,7 +189,7 @@ if isinstance(report_range, tuple) and len(report_range) == 2:
 else:
     report_start = report_end = report_range
 
-with st.sidebar:
+with night_choices:
     night = st.selectbox("Night", dates, format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"))
 
 selected = participant_data.loc[participant_data["night_date"].eq(night)].copy()
@@ -186,35 +197,29 @@ if selected["metric"].duplicated(keep=False).any():
     st.error("This participant-night has duplicate metric rows. Keep one row per metric in the input.")
     st.stop()
 
-try:
-    pdf_bytes = build_participant_report(
-        participant_data,
-        participant,
-        baseline_window,
-        report_start,
-        report_end,
-        METRIC_LABELS,
+
+def build_report() -> bytes:
+    return build_participant_report(
+        participant_data, participant, baseline_window, report_start, report_end, METRIC_LABELS,
     )
-    with st.sidebar:
+
+
+with st.sidebar:
+    if participant_data["night_date"].between(str(report_start), str(report_end)).any():
+        # Passing the function means the PDF, which takes a few seconds, is only built when asked for.
         st.download_button(
             "Download participant report (PDF)",
-            data=pdf_bytes,
+            data=build_report,
             file_name=report_filename(participant, report_start, report_end),
             mime="application/pdf",
             use_container_width=True,
         )
-except ValueError as exc:
-    with st.sidebar:
-        st.warning(f"PDF report unavailable: {exc}")
+    else:
+        st.warning("PDF report unavailable: there are no nights in the selected date range.")
 
 st.subheader(f"Participant {participant} · Night of {pd.Timestamp(night).strftime('%B %d, %Y')}")
-st.caption("Compare each measurement with the selected previous nights. Difference = this night minus the comparison value.")
 
 changes = selected.loc[selected["status"].eq("change")]
-unavailable = selected[
-    selected["status"].isin({"missing", "insufficient_history"})
-    | selected["observed_value"].isna()
-]
 (
     overview_tab, metrics_tab, history_tab, timeline_tab,
     temperature_tab, comparison_tab, peers_tab, *extra_tabs,
@@ -230,9 +235,17 @@ with overview_tab:
     )
     with st.container(border=True):
         st.markdown("### What stood out")
+        rarity = night_rarity(participant_data, night)
+        if rarity is not None:
+            st.markdown(f":{RARITY_COLORS[rarity.level]}-background[**{rarity.title}**] {rarity.detail}")
         st.markdown(f"**{night_summary.headline}**")
         for sentence in night_summary.details:
             st.markdown(f"- {sentence}")
+        # AI feedback may pick out only some of the changes, so name any it left out.
+        written = " ".join([night_summary.headline, *night_summary.details]).casefold()
+        left_out = [fact.label for fact in facts if fact.status == "change" and fact.label.casefold() not in written]
+        if left_out:
+            st.markdown(f"- Also changed: {', '.join(left_out)}.")
         source_label = {
             "Rule-based": "Standard summary",
             "Rule-based (AI unavailable)": "Standard summary (AI unavailable)",
@@ -241,11 +254,10 @@ with overview_tab:
         }.get(insight_source, insight_source)
         st.caption(f"{source_label}. {DISCLAIMER}")
 
-    summary_cols = st.columns(3)
-    summary_cols[0].metric("Measurements shown", len(selected))
-    summary_cols[1].metric("Changes detected", len(changes))
-    summary_cols[2].metric("Missing or not enough history", len(unavailable))
-    st.caption("Explore the other tabs for individual metrics, history, the night timeline, temperature, and comparisons.")
+    st.markdown("### The night at a glance")
+    by_metric = {fact.metric: fact for fact in facts}
+    show_metric_cards([by_metric[metric] for metric in GLANCE_METRICS if metric in by_metric])
+    st.caption("The other tabs have every measurement, past nights, the night's timeline, temperature and comparisons.")
 
 with metrics_tab:
     if is_apple:
@@ -270,40 +282,37 @@ with metrics_tab:
 
         def show_metric_group(title: str, explanation: str, frame: pd.DataFrame, empty_message: str) -> None:
             st.markdown(f"### {title}")
-            st.caption(explanation)
             if frame.empty:
-                st.info(empty_message)
+                st.caption(empty_message)
                 return
-            for start in range(0, len(frame), 4):
-                cards = st.columns(4)
-                for card, (_, row) in zip(cards, frame.iloc[start:start + 4].iterrows()):
-                    with card:
-                        show_metric_card(row)
+            st.caption(explanation)
+            show_metric_cards(night_facts(frame, METRIC_LABELS))
 
         show_metric_group(
             "Changes to review",
-            "These measurements differed enough from the comparison to meet the data's change rule.",
+            "Different enough from recent nights to be flagged.",
             changed_metrics,
-            "No changes were detected for this night.",
+            "Nothing was clearly different from usual.",
         )
         show_metric_group(
-            "Within the usual range",
-            "These measurements were available and did not meet the data's change rule.",
+            "About the same as usual",
+            "Within the range of this person's recent nights.",
             normal_metrics,
-            "No measurements are available in this group.",
+            "No measurements are in this group.",
         )
-        show_metric_group(
-            "Missing data or not enough history",
-            "These measurements could not be compared reliably because a value is missing or there are too few prior nights.",
-            unavailable_metrics,
-            "All displayed measurements have enough data for a comparison.",
-        )
+        if not unavailable_metrics.empty:
+            show_metric_group(
+                "Couldn't be compared",
+                "A value is missing, or there aren't enough earlier nights yet.",
+                unavailable_metrics,
+                "",
+            )
 
         if not selected.empty:
             with st.expander("Technical details and source notes"):
                 st.caption(
-                    "The z-score describes how far a value is from its comparison average relative to "
-                    "the variation in previous nights. The table shows the rules and notes supplied by the data."
+                    "Difference = this night minus the comparison value. The z-score describes how far "
+                    "a value is from its comparison average relative to the variation in previous nights."
                 )
                 details = selected.copy()
                 details["threshold"] = details.apply(
@@ -327,7 +336,7 @@ with metrics_tab:
                     details[[
                         "Metric", "Observed", "Baseline", "Difference", "Unit", "Baseline window",
                         "Applied threshold", "Baseline SD", "Z-score", "Status", "Details",
-                    ]],
+                    ]].round(2),
                     hide_index=True,
                     use_container_width=True,
                 )
@@ -336,7 +345,7 @@ with history_tab:
     show_history(participant_data, participant, baseline_window, METRIC_LABELS, selected_night=night)
 
 with timeline_tab:
-    show_night_timeline(participant, night, changes, aligned_dir=apple_dir)
+    show_night_timeline(participant, night, changes, aligned_dir=apple_dir, timezone=None if is_apple else LOCAL_TIMEZONE)
     show_sleep_stages(participant_data, night, use_ai, night_summary, insight_source)
 
 with temperature_tab:
