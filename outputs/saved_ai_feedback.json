@@ -1,0 +1,130 @@
+{
+  "par_17 2020-01-30 7_days": {
+    "reply": {
+      "habit_tips": [],
+      "recent_nights": [
+        {
+          "metric": "total_sleep_min",
+          "pattern": "lowest_of_recent"
+        },
+        {
+          "metric": "deep_sleep_min",
+          "pattern": "highest_of_recent"
+        },
+        {
+          "metric": "light_sleep_min",
+          "pattern": "lowest_of_recent"
+        }
+      ],
+      "same_night": [],
+      "this_night": [
+        {
+          "direction": "not_enough_history",
+          "metric": "total_sleep_min"
+        },
+        {
+          "direction": "not_enough_history",
+          "metric": "deep_sleep_min"
+        },
+        {
+          "direction": "not_enough_history",
+          "metric": "light_sleep_min"
+        },
+        {
+          "direction": "not_enough_history",
+          "metric": "awake_min"
+        }
+      ]
+    }
+  },
+  "par_17 2020-04-11 7_days": {
+    "reply": {
+      "habit_tips": [
+        {
+          "metric": "temperature_delta_c",
+          "tip_id": "bedroom_environment"
+        },
+        {
+          "metric": "light_sleep_min",
+          "tip_id": "wind_down"
+        },
+        {
+          "metric": "sleeping_hr_avg_bpm",
+          "tip_id": "consistent_schedule"
+        }
+      ],
+      "recent_nights": [
+        {
+          "metric": "sleeping_hr_avg_bpm",
+          "pattern": "lowest_of_recent"
+        },
+        {
+          "metric": "deep_sleep_min",
+          "pattern": "highest_of_recent"
+        },
+        {
+          "metric": "temperature_delta_c",
+          "pattern": "highest_of_recent"
+        }
+      ],
+      "same_night": [
+        "sleeping_hr_avg_bpm",
+        "deep_sleep_min",
+        "temperature_delta_c",
+        "light_sleep_min"
+      ],
+      "this_night": [
+        {
+          "direction": "lower",
+          "metric": "sleeping_hr_avg_bpm"
+        },
+        {
+          "direction": "higher",
+          "metric": "deep_sleep_min"
+        },
+        {
+          "direction": "higher",
+          "metric": "temperature_delta_c"
+        },
+        {
+          "direction": "lower",
+          "metric": "light_sleep_min"
+        }
+      ]
+    }
+  },
+  "par_17 2020-04-12 7_days": {
+    "reply": {
+      "habit_tips": [],
+      "recent_nights": [
+        {
+          "metric": "deep_sleep_min",
+          "pattern": "lowest_of_recent"
+        },
+        {
+          "metric": "light_sleep_min",
+          "pattern": "highest_of_recent"
+        },
+        {
+          "metric": "sleeping_hr_avg_bpm",
+          "pattern": "below_recent_average"
+        }
+      ],
+      "same_night": [],
+      "this_night": [
+        {
+          "direction": "usual",
+          "metric": "sleeping_hr_avg_bpm"
+        },
+        {
+          "direction": "usual",
+          "metric": "deep_sleep_min"
+        },
+        {
+          "direction": "usual",
+          "metric": "light_sleep_min"
+        }
+      ]
+    }
+  }
+}
