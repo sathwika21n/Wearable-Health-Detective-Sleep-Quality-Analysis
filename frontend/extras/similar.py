@@ -41,8 +41,11 @@ def similar_nights(nights: pd.DataFrame, night: str, matches: int = MATCHES) -> 
         return earlier.iloc[:0].assign(apart=pd.Series(dtype=float))
     spread = earlier[columns].std()
     varying = spread.index[spread.gt(0)]
+    if varying.empty:  # every earlier night is the same, so there is no scale to compare on
+        return earlier.iloc[:0].assign(apart=pd.Series(dtype=float))
     apart = ((earlier[varying] - tonight.iloc[0][varying]) / spread[varying]).abs().mean(axis=1)
-    return earlier.assign(apart=apart).nsmallest(matches, "apart")
+    found = earlier.assign(apart=apart)
+    return found.loc[found["apart"].notna()].nsmallest(matches, "apart")
 
 
 def likeness(apart: float) -> str:
@@ -69,7 +72,10 @@ def show(selection) -> None:
     mine = nights.loc[nights["participant_id"].eq(selection.participant)]
     found = similar_nights(mine, selection.night)
     if found.empty:
-        st.info("There are too few earlier nights, or a measurement is missing, so no match can be found.")
+        st.info(
+            "No match can be found: there are too few earlier nights, a measurement is missing, "
+            "or the earlier nights don't vary enough to compare."
+        )
         return
     best = found.iloc[0]
     best_date = pd.Timestamp(best["night_date"]).strftime("%B %d, %Y")

@@ -41,3 +41,11 @@ def test_table_and_wording():
     assert table.columns.tolist() == ["Measurement", "Selected night", "Jan 01, 2026"]
     assert table.loc[0, "Selected night"] == "2:00 AM"
     assert [likeness(x) for x in (0.4, 0.8, 1.2)] == ["Very alike", "Somewhat alike", "Not much alike"]
+
+
+def test_identical_earlier_nights_give_no_match_instead_of_a_guess():
+    columns = list(COMPARED)
+    same = {column: 1.0 for column in columns}
+    rows = [dict(same, night_date=f"2026-01-{day:02d}") for day in range(1, 15)]
+    rows.append(dict({column: 9.0 for column in columns}, night_date="2026-01-15"))
+    assert similar_nights(pd.DataFrame(rows), "2026-01-15").empty
