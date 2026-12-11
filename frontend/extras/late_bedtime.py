@@ -34,7 +34,11 @@ def add_lateness(nights: pd.DataFrame) -> pd.DataFrame:
 
 
 def sleep_after_late_nights(nights: pd.DataFrame) -> pd.DataFrame:
-    """Per person: average sleep on late nights and on nights close to their usual bedtime."""
+    """Per person: average sleep on late nights and on nights close to their usual bedtime.
+
+    Only nights with a total-sleep reading count toward each group's minimum.
+    """
+    nights = nights.dropna(subset=["total_sleep_min"])
     late = nights.loc[nights["hours_later"].ge(LATE_HOURS)].groupby("participant_id")["total_sleep_min"]
     close = nights.loc[nights["hours_later"].abs().lt(CLOSE_HOURS)].groupby("participant_id")["total_sleep_min"]
     result = pd.DataFrame({
