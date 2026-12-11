@@ -58,24 +58,33 @@ def test_dashboard_comparison_selects_metric_and_participant():
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "frontend" / "app.py"))
     app.run(timeout=30)
     assert not app.exception
+    assert next(widget for widget in app.selectbox if widget.label == "Data source").value == "Oura / public dataset"
     tabs = {tab.label: tab for tab in app.get("tab")}
-    assert set(tabs) == {"Overview", "Metric details", "History", "Night timeline", "Temperature trend", "Compare metrics"}
+    assert set(tabs) == {
+        "Overview", "Metric details", "History", "Night timeline", "Temperature trend",
+        "Compare metrics", "Compare participants",
+    }
     assert any("What stood out" in item.value for item in tabs["Overview"].markdown)
     assert any("Your last 7 nights" in item.value for item in tabs["History"].markdown)
     assert any("Changes to review" in item.value for item in tabs["Metric details"].markdown)
     assert any("Night timeline" in item.value for item in tabs["Night timeline"].markdown)
-    assert any("Overall nightly temperature delta" in item.value for item in tabs["Temperature trend"].markdown)
+    assert any("Understanding your sleep stages" in item.value for item in tabs["Night timeline"].markdown)
+    assert any("Nightly temperature difference" in item.value for item in tabs["Temperature trend"].markdown)
     assert any("Compare nightly metrics" in item.value for item in tabs["Compare metrics"].markdown)
+    assert any("Compare with other participants" in item.value for item in tabs["Compare participants"].markdown)
+    details = next(item for item in tabs["Metric details"].expander if item.label == "Technical details and source notes")
+    assert "Z-score" in details.dataframe[0].value.columns
+    assert not any("Flag rule" in item.value for item in tabs["Metric details"].caption)
     comparison = next(widget for widget in app.selectbox if widget.label == "Choose two measurements to compare")
     comparison.select("Total sleep vs. temperature deviation").run(timeout=30)
     assert not app.exception
-    assert any("Paired nights:" in caption.value for caption in app.caption)
+    assert any("Nights with both measurements:" in caption.value for caption in app.caption)
     assert any("association" in caption.value and "cause" in caption.value for caption in app.caption)
     participant = next(widget for widget in app.selectbox if widget.label == "Participant")
     if len(participant.options) > 1:
         participant.select(participant.options[1]).run(timeout=30)
         assert not app.exception
-        assert any("Paired nights:" in caption.value for caption in app.caption)
+        assert any("Nights with both measurements:" in caption.value for caption in app.caption)
 
 
 def test_comparison_shows_paired_count_and_correlation():
@@ -97,8 +106,8 @@ show_metric_comparison(data, "2026-01-03")
 """)
     app.run(timeout=30)
     assert not app.exception
-    assert any("Paired nights: 3" in caption.value for caption in app.caption)
-    assert any("Pearson correlation r = 1.00" in caption.value for caption in app.caption)
+    assert any("Nights with both measurements: 3" in caption.value for caption in app.caption)
+    assert any("Pearson correlation r = 1.00" in caption.value for caption in app.expander[0].caption)
     assert any("orange diamond marks the selected night" in caption.value for caption in app.caption)
     assert any("dashed line" in caption.value for caption in app.caption)
     assert any("tends to be higher" in markdown.value for markdown in app.markdown)
@@ -119,7 +128,7 @@ show_metric_comparison(data, "2026-01-02")
     app.run(timeout=30)
     assert not app.exception
     assert any("selected night is not shown" in caption.value for caption in app.caption)
-    assert any("at least 3 paired nights" in info.value for info in app.info)
+    assert any("at least 3 nights with both measurements" in info.value for info in app.info)
 
 
 def test_temperature_trend_marks_supplied_change_even_inside_reference_band():
@@ -142,7 +151,7 @@ def test_temperature_trend_marks_supplied_change_even_inside_reference_band():
         ("change", "warning", "Temperature change detected"),
         ("normal", "success", "No temperature change was detected"),
         ("missing", "info", "measurement missing"),
-        ("insufficient_history", "info", "not enough baseline history"),
+        ("insufficient_history", "info", "not enough previous nights"),
     ],
 )
 def test_selected_temperature_status(status, element, expected):
@@ -161,9 +170,10 @@ show_selected_temperature_status(row)
     message = getattr(app, element)[0].value
     assert expected in message
     if status == "change":
-        assert "selected-window baseline +0.00 °C" in message
-        assert "z-score +2.50" in message
-        assert "flag rule |z-score| ≥ 2" in message
+        assert "comparison value +0.00 °C" in message
+        assert "z-score" not in message
+        assert any("Z-score: +2.50" in caption.value for caption in app.expander[0].caption)
+        assert any("|z-score| ≥ 2" in caption.value for caption in app.expander[0].caption)
 
 
 def test_temperature_trend_explains_selected_night_and_counts_flagged_nights():
@@ -187,7 +197,7 @@ show_temperature_trend(data, "p1", "7_days", "2026-01-03", False)
     assert "Temperature change detected" in app.warning[0].value
     assert "difference +0.20 °C" in app.warning[0].value
     assert any("Red diamonds mark 2 night(s)" in caption.value for caption in app.caption)
-    assert any("not necessarily the selected window's flag rule" in caption.value for caption in app.caption)
+    assert any("may not match the rule used to detect changes" in caption.value for caption in app.caption)
 
 
 @pytest.mark.parametrize(
@@ -216,7 +226,7 @@ show_temperature_trend(data, "p1", "7_days", "2026-01-01", False)
     app.run(timeout=30)
 
     assert not app.exception
-    assert any("Overall nightly temperature delta" in item.value for item in app.markdown)
+    assert any("Nightly temperature difference" in item.value for item in app.markdown)
     assert any(
         "No temperature measurement is available for the selected night." in item.value
         for item in app.info
