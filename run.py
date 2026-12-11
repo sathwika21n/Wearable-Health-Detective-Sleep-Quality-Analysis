@@ -84,7 +84,7 @@ STEPS = [
         "Heart-rate windows before each awakening",
         "awakening_hr_windows.py",
         inputs=[ALIGNED_DIR],
-        outputs=[OUTPUTS / "awakening_hr_windows.csv"],
+        outputs=[OUTPUTS / "awakening_hr_windows_rem.csv"],
         group="analysis",
     ),
 ]
