@@ -32,6 +32,9 @@ def test_wording():
 
 
 def test_one_blank_bedtime_does_not_hide_the_result():
-    bedtimes = np.array([1.0, 1.5, 0.5] * 4 + [1.0, np.nan])
-    assert not np.isnan(minutes_off(bedtimes))
-    assert np.isnan(minutes_off(np.array([1.0] * 6 + [np.nan] * 8)))
+    bedtimes = [1.0, 1.5, 0.5] * 4 + [1.0, np.nan]
+    nights = pd.DataFrame({"participant_id": "a", "bedtime": bedtimes})
+    assert add_regularity(nights)["minutes_off"].iloc[-1] == minutes_off(np.array(bedtimes[:-1]))
+    # Six recorded bedtimes in the window are still too few.
+    few = pd.DataFrame({"participant_id": "a", "bedtime": [1.0] * 6 + [np.nan] * 8})
+    assert add_regularity(few)["minutes_off"].isna().all()

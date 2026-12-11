@@ -24,7 +24,7 @@ MIDDLE_COLOR = "#8a8984"
 def minutes_off(bedtimes: np.ndarray) -> float:
     """Average distance, in minutes, from the middle bedtime, using only recorded bedtimes."""
     recorded = bedtimes[np.isfinite(bedtimes)]
-    if len(recorded) < MINIMUM_NIGHTS:
+    if not len(recorded):
         return float("nan")
     return float(np.mean(np.abs(recorded - np.median(recorded))) * 60)
 
