@@ -4,8 +4,8 @@
 #   1_day window (absolute_difference):       baseline +/- threshold_value
 #   7/14/30-day windows (absolute_z_score):   baseline +/- threshold_value * baseline_std
 # Highlights come straight from the status column, so they always match change detection
-# Run build_change_detection_table.py first to create change_detection_results.csv
-# Example: python3 plot_metric_trend.py --participant par_16 --metric sleeping_hr_avg_bpm --window 14_days
+# Run scripts/build_change_detection_table.py first to create outputs/change_detection_results.csv
+# Example: python3 scripts/plot_metric_trend.py --participant par_16 --metric sleeping_hr_avg_bpm --window 14_days
 
 from __future__ import annotations  # Postponed type hints
 
@@ -20,9 +20,9 @@ import numpy as np  # Numeric arrays
 import pandas as pd  # Tabular data
 
 
-PROJECT_DIR = Path(__file__).resolve().parent  # Project root folder
-DEFAULT_INPUT = PROJECT_DIR / "change_detection_results.csv"  # Change-detection table
-DEFAULT_OUTPUT_DIR = PROJECT_DIR / "metric_trend_charts"  # Where charts are saved
+PROJECT_DIR = Path(__file__).resolve().parent.parent  # Project root folder
+DEFAULT_INPUT = PROJECT_DIR / "outputs" / "change_detection_results.csv"  # Change-detection table
+DEFAULT_OUTPUT_DIR = PROJECT_DIR / "outputs" / "metric_trend_charts"  # Where charts are saved
 
 WINDOW_LABELS = {  # Display names for baseline windows
     "1_day": "previous night",
@@ -124,7 +124,7 @@ def main() -> None:
     parser.add_argument("--window", default="7_days", choices=sorted(WINDOW_LABELS), help="Baseline window")
     parser.add_argument("--night", default=None, help="Optional night to mark, YYYY-MM-DD")
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
-    parser.add_argument("--output", type=Path, default=None, help="PNG path (default: metric_trend_charts/...)")
+    parser.add_argument("--output", type=Path, default=None, help="PNG path (default: outputs/metric_trend_charts/...)")
     args = parser.parse_args()
 
     table = pd.read_csv(args.input)

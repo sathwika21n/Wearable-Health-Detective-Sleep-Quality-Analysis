@@ -69,6 +69,10 @@ CACHE_SIZE = 64
 MAX_THIS_NIGHT = 4
 MAX_RECENT_NIGHTS = 3
 MAX_HABIT_TIPS = 3
+TIMELINE_METRICS = {
+    "total_sleep_min", "deep_sleep_min", "rem_sleep_min", "light_sleep_min",
+    "awake_min", "observed_awakenings_count", "sleeping_hr_avg_bpm",
+}
 
 # General sleep habits only. The model picks ids from this list; it never writes
 # its own advice, so the dashboard can't show medical or treatment suggestions.
@@ -152,7 +156,9 @@ one night with the person's own baseline; "recent_nights", when present, lists
 their previous nights (oldest first). Name measurements by their "ref".
 
 Reply with:
-1. this_night: 1 to 4 measurements, most notable first, each with a direction:
+1. this_night: 1 to 4 measurements, most notable first, each with a direction.
+   When available, include at least one sleep or sleeping-heart-rate measurement
+   so the timeline can explain the selected night. Use:
    "higher" or "lower" for status "change" (the sign of "difference"), "usual" for
    status "normal", "not_enough_history" for status "insufficient_history", and
    "missing" for status "missing".
@@ -499,6 +505,10 @@ def to_night_summary(feedback: AIFeedback, headline: str, payload: dict) -> Nigh
     night = {entry["ref"]: entry for entry in payload.get("this_night", [])}
     compared_with = payload.get("compared_with", "your recent nights")
     details = [_this_night_sentence(night[ref], direction, compared_with) for ref, direction in feedback.this_night]
+    timeline_details = [
+        _this_night_sentence(night[ref], direction, compared_with)
+        for ref, direction in feedback.this_night if ref in TIMELINE_METRICS
+    ]
     if feedback.same_night:
         labels = [night[ref]["metric"] for ref in feedback.same_night]
         labels = [labels[0]] + [_mid_sentence(label) for label in labels[1:]]
@@ -513,12 +523,21 @@ def to_night_summary(feedback: AIFeedback, headline: str, payload: dict) -> Nigh
             )
             for ref, pattern in feedback.recent_nights
         ]
+        timeline_details += [
+            "Recent nights: " + _recent_sentence(
+                by_ref[ref], pattern, recent["nights_included"],
+                flagged_tonight=night.get(ref, {}).get("status") == "change",
+            )
+            for ref, pattern in feedback.recent_nights if ref in TIMELINE_METRICS
+        ]
     for tip_id, ref in feedback.habit_tips:
         label = _mid_sentence(night[ref]["metric"])
         details.append(f"Habit to try: {HABIT_TIPS[tip_id]} It fits the change in {label} this night.")
+        if ref in TIMELINE_METRICS:
+            timeline_details.append(f"General sleep habit to consider: {HABIT_TIPS[tip_id]}")
     if feedback.habit_tips:
         details.append(HABIT_TIP_NOTE)
-    return NightSummary(headline=headline, details=details)
+    return NightSummary(headline=headline, details=details, timeline_details=timeline_details)
 
 
 # ---------------------------------------------------------
