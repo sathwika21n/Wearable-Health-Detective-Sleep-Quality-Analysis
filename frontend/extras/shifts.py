@@ -104,6 +104,19 @@ def level_chart(rows: pd.DataFrame, column: str, label: str, unit: str) -> alt.L
     return alt.layer(dots, levels).properties(height=280)
 
 
+def shift_summary(nights: pd.DataFrame) -> tuple[list[str], list[str], list[str]]:
+    """Measurements that shifted, that were checked and stayed level, and that had too few readings."""
+    moved, steady, missing = [], [], []
+    for column in MEASUREMENTS:
+        if nights[column].notna().sum() < 2 * MINIMUM_STRETCH:
+            missing.append(column)
+        elif with_levels(nights, column)["stretch"].max() > 0:
+            moved.append(column)
+        else:
+            steady.append(column)
+    return moved, steady, missing
+
+
 def show(selection) -> None:
     st.markdown("### Shifts in what's normal")
     nights = project_nights(selection)
@@ -113,9 +126,14 @@ def show(selection) -> None:
     if len(mine) < 2 * MINIMUM_STRETCH:
         st.info(f"This needs at least {2 * MINIMUM_STRETCH} recorded nights, and there are {len(mine)}.")
         return
-    leveled = {column: with_levels(mine, column) for column in MEASUREMENTS}
-    moved = [column for column, rows in leveled.items() if rows["stretch"].max() > 0]
-    steady = [MEASUREMENTS[column][0] for column in MEASUREMENTS if column not in moved]
+    moved, steady, missing = shift_summary(mine)
+    if missing:
+        st.caption(f"Not enough readings to check: {', '.join(MEASUREMENTS[column][0] for column in missing)}.")
+    if not moved and not steady:
+        st.info("There are not enough readings of any measurement to look for lasting shifts.")
+        return
+    leveled = {column: with_levels(mine, column) for column in [*moved, *steady]}
+    steady = [MEASUREMENTS[column][0] for column in steady]
     if moved:
         st.markdown("Your usual level moved and stayed there for at least three weeks:")
         st.markdown("\n".join(
@@ -127,7 +145,7 @@ def show(selection) -> None:
         st.markdown("**No lasting shifts found.** Your usual levels stayed about the same over your whole record.")
 
     column = st.selectbox(
-        "Measurement to show", [*moved, *(column for column in MEASUREMENTS if column not in moved)],
+        "Measurement to show", list(leveled),
         format_func=lambda name: MEASUREMENTS[name][0], key=f"extras_shift_{selection.participant}",
     )
     st.altair_chart(level_chart(leveled[column], column, *MEASUREMENTS[column]), use_container_width=True)

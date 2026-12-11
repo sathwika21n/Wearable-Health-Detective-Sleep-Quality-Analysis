@@ -8,7 +8,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frontend"))
 
-from extras.shifts import describe_shifts, find_shifts, with_levels  # noqa: E402
+from extras.shifts import MEASUREMENTS, describe_shifts, find_shifts, shift_summary, with_levels  # noqa: E402
 
 
 def noise(count, level=60.0, seed=0):
@@ -41,3 +41,12 @@ def test_sentence_names_the_levels_and_date():
     assert describe_shifts(rows, "Heart rate", "bpm") == [
         "**Heart rate** went from about 60 bpm to about 66 bpm around January 31, 2026."
     ]
+
+
+def test_measurements_without_readings_are_not_called_steady():
+    nights = pd.DataFrame({column: [float("nan")] * 42 for column in MEASUREMENTS})
+    nights["night_date"] = [f"2026-{1 + day // 28:02d}-{1 + day % 28:02d}" for day in range(42)]
+    nights["heart_rate"] = noise(42)
+    moved, steady, missing = shift_summary(nights)
+    assert steady == ["heart_rate"] and not moved
+    assert set(missing) == set(MEASUREMENTS) - {"heart_rate"}
