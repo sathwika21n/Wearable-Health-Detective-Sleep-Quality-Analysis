@@ -23,7 +23,7 @@ caused another.
 | `frontend/app.py` | Streamlit page and dashboard flow. |
 | `frontend/data_loader.py`, `charts.py`, `history.py` | Input validation and chart/history views. |
 | `frontend/insights.py`, `ai_insights.py` | Rule-based and optional AI-assisted summaries. |
-| `frontend/report.py`, `sleep_stages.py`, `extras/` | PDF export, stage comparisons, known-change and late-bedtime views. |
+| `frontend/report.py`, `sleep_stages.py`, `extras/` | PDF export, stage comparisons, and the nine Extras views. |
 | `outputs/` | Generated dashboard tables, analysis results, and saved demo feedback. |
 | `tests/` | Automated tests for data processing and dashboard components. |
 | `.env.example`, `.github/workflows/` | Optional AI configuration template and continuous integration workflow. |
@@ -122,7 +122,9 @@ download a participant PDF for a selected date range. For a quick sample, use
 
 The tabs provide an overview and rarity summary, metric details, history,
 sleep-stage/heart-rate timeline, temperature trend, metric and participant
-comparisons, and Extras (known-change and late-bedtime analyses). Add
+comparisons, and Extras: nine further views (known-change test, late bedtimes,
+HRV and breathing, body strain, similar nights, bedtime regularity, a
+sensitivity slider, shifts in what's normal, and a night replay). Add
 `?extras=off` to the URL to hide Extras for that visit.
 
 **Optional AI:** The sidebar toggle enables AI-assisted summaries. Pre-generated
