@@ -44,6 +44,9 @@ VITALS = [
 def with_usual_range(nights: pd.DataFrame, column: str) -> pd.DataFrame:
     """One person's nights with the low and high end of their usual range."""
     compared = compare_with_recent(nights[column])
+    # Enough earlier readings but no variation at all: the usual range is that one value.
+    flat = compared["usual"].notna() & compared["spread"].isna()
+    compared.loc[flat, "spread"] = 0.0
     compared["low"] = compared["usual"] - RANGE_WIDTH * compared["spread"]
     compared["high"] = compared["usual"] + RANGE_WIDTH * compared["spread"]
     compared["night_date"] = nights["night_date"]
