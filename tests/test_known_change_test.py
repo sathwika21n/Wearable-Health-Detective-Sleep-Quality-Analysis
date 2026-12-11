@@ -33,10 +33,13 @@ def test_catch_rate_counts_nights_at_or_past_the_limit():
     assert catch_rate(nights, 0) == (3, 0)
 
 
-def test_a_night_cannot_lose_more_sleep_than_it_had():
-    nights = pd.DataFrame([night(observed=20.0, baseline=20.0, std=15.0)])
-    assert catch_rate(nights, -60) == (1, 0)
-    assert catch_rate(nights, -60, can_be_negative=True) == (1, 1)
+def test_nights_that_cannot_take_the_full_change_are_left_out():
+    short = night(observed=20.0, baseline=20.0, std=15.0)
+    nights = pd.DataFrame([short, night(observed=420.0, baseline=420.0, std=15.0)])
+    # Only the 420-minute night can lose 60 minutes, and it is flagged.
+    assert catch_rate(nights, -60) == (1, 1)
+    assert catch_rate(nights, -20) == (2, 0)  # both can lose 20 minutes; neither crosses the limit
+    assert catch_rate(nights, -60, can_be_negative=True) == (2, 2)
 
 
 def test_run_test_gives_one_row_per_change():

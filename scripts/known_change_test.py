@@ -51,11 +51,15 @@ def normal_nights(table: pd.DataFrame, window: str = WINDOW) -> pd.DataFrame:
 
 
 def catch_rate(nights: pd.DataFrame, change: float, can_be_negative: bool = False) -> tuple[int, int]:
-    """Nights tested and nights flagged after adding `change` to every night."""
-    changed = nights["observed_value"] + change
+    """Nights tested and nights flagged after adding `change` to every night.
+
+    A measurement that can't go below zero can't lose more than it had: a night with
+    20 minutes of deep sleep can't lose 30. Those nights are left out, so every
+    tested night received exactly the stated change.
+    """
     if not can_be_negative:
-        # A night with 20 minutes of deep sleep can only lose those 20.
-        changed = changed.clip(lower=0)
+        nights = nights.loc[nights["observed_value"] + change >= 0]
+    changed = nights["observed_value"] + change
     z_score = (changed - nights["baseline_value"]) / nights["baseline_std"]
     return len(nights), int(z_score.abs().ge(FLAG_LIMIT).sum())
 
