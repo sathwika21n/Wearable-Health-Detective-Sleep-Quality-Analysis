@@ -7,7 +7,9 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frontend"))
 
-from insights import DISCLAIMER, describe, format_amount, night_facts, summarize  # noqa: E402
+from insights import (  # noqa: E402
+    DISCLAIMER, compared_with_usual, describe, format_amount, night_facts, night_rarity, summarize,
+)
 
 
 def row(metric, status, observed, baseline=None, difference=None, unit="min", z_score=None,
@@ -87,11 +89,50 @@ def test_summary_ranks_strongest_change_first_and_notes_same_night_association()
     assert "does not show that one caused the other" in association
 
 
-def test_summary_limits_highlights_and_counts_the_rest():
-    rows = [row(f"m{i}", "change", 10 + i, 5, 5 + i, unit="ms", z_score=2.0 + i, label=f"Metric {i}") for i in range(5)]
+def test_summary_describes_every_change_but_keeps_the_headline_short():
+    rows = [row(f"m{i}", "change", 10 + i, 5, 5 + i, unit="ms", z_score=2.0 + i, label=f"Metric {i}") for i in range(6)]
     summary = summarize(facts_for(*rows))
-    assert summary.headline.endswith("Metric 4, Metric 3, Metric 2 and 2 more.")
-    assert len(summary.details) == 3
+    assert summary.headline.endswith("Metric 5, Metric 4, Metric 3, Metric 2 and 2 more.")
+    assert [detail.split(":")[0] for detail in summary.details] == [f"Metric {i}" for i in (5, 4, 3, 2, 1, 0)]
+
+
+def test_card_comparison_is_plain_language():
+    longer, normal, night_before, missing, short = facts_for(
+        row("deep_sleep_min", "change", 159, 74.1, 84.9, z_score=3.7),
+        row("temperature_delta_c", "normal", -0.001, 0.002, -0.003, unit="°C", z_score=0.0),
+        row("rem_sleep_min", "change", 60, 95, -35, window="1_day", threshold_type="absolute_difference"),
+        row("sleeping_hr_avg_bpm", "missing", None, unit="bpm"),
+        row("total_sleep_min", "insufficient_history", 90, baseline_nights=2),
+    )
+    assert compared_with_usual(longer) == "1 h 25 min longer than usual (1 h 14 min)"
+    assert compared_with_usual(normal) == "Usually: 0.00 °C"
+    assert compared_with_usual(night_before) == "35 min shorter than the night before (1 h 35 min)"
+    assert compared_with_usual(missing) == "Not recorded this night."
+    assert compared_with_usual(short) == "Not enough earlier nights to compare yet (2 of 3)."
+
+
+def history(change_counts):
+    """One row per metric for each night, with the given number of changes."""
+    return pd.DataFrame([
+        {"night_date": f"2026-01-{day:02d}", "status": "change" if metric < count else "normal"}
+        for day, count in enumerate(change_counts, start=1) for metric in range(5)
+    ])
+
+
+def test_rarity_counts_nights_with_at_least_as_many_changes():
+    nights = history([0] * 10 + [1] * 6 + [2] * 3 + [4])
+    assert night_rarity(nights, "2026-01-20").title == "Unusual night"
+    assert night_rarity(nights, "2026-01-20").detail == "Only 5% of your nights had 4 or more changes."
+    assert night_rarity(nights, "2026-01-19").level == "uncommon"
+    assert night_rarity(nights, "2026-01-12").detail == "50% of your nights had at least 1 change."
+    assert night_rarity(nights, "2026-01-01").detail == "50% of your nights had no changes."
+
+
+def test_rarity_needs_enough_nights_and_a_comparable_night():
+    assert night_rarity(history([0] * 12 + [3]), "2026-01-13") is None
+    nights = history([0] * 20)
+    nights.loc[nights["night_date"].eq("2026-01-05"), "status"] = "insufficient_history"
+    assert night_rarity(nights, "2026-01-05") is None
 
 
 def test_summary_for_quiet_night_and_unavailable_data():
