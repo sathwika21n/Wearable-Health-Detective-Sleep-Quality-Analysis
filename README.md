@@ -33,7 +33,6 @@ dashboard at http://localhost:8501. Press Ctrl+C in the terminal to stop it.
 | `scripts/` | The data pipeline and analysis scripts (listed below) |
 | `outputs/` | Generated tables and reports; `change_detection_results.csv` is built locally and is not committed |
 | `frontend/` | The Streamlit dashboard: `app.py` (the page), `data_loader.py` (loads and checks results), `charts.py` (timeline, temperature and comparison charts), `insights.py` (rule-based summaries), `ai_insights.py` (optional AI feedback), `report.py` (PDF report), `sample_sleep_dashboard.csv` (small sample input) |
-| `plot_metric_trend.py` | Saves a PNG of one measurement across nights with its baseline band |
 | `tests/` | Automated tests, run with `python -m pytest -q` |
 | `.github/workflows/tests.yml` | Runs the tests on every pull request and push to `main` |
 
@@ -50,6 +49,7 @@ Scripts in `scripts/`, in pipeline order:
 | `participant_baselines.py` | `outputs/participant_baselines.csv` | Prior-10-night baselines used by the temperature chart |
 | `nightly_correlations.py` | `outputs/correlation_results/` | Within-person correlations between nightly measurements |
 | `plot_cross_metric_relationships.py` | `outputs/visualization_results/` | Plots of those correlations |
+| `plot_metric_trend.py` | `outputs/metric_trend_charts/` | Saves a PNG of one measurement across nights with its baseline band |
 | `awakening_hr_windows.py` | `outputs/awakening_hr_windows.csv` | Heart rate in the 30 minutes before each awakening |
 | `analyze_heartrate_night_sleep_stage.py` | `outputs/participant_heart_rate_summary.xlsx` | Heart rate by sleep stage |
 | `nightly_stage_durations.py`, `Sleep_Duration_Metrics.py`, `Summary_temp.py` | `outputs/` | Earlier exploration of stage durations, sleep summaries and temperature |
@@ -143,9 +143,12 @@ nights) and a night in the sidebar. The tabs show:
 
 - **Overview:** a "What stood out" summary of the night, and counts of changes and data gaps
 - **Metric details:** every measurement with its value, baseline, difference and the rule that flagged it
-- **Night timeline:** the night's sleep stages with heart rate overlaid, and flagged measurements highlighted
+- **History:** a measurement trend across recorded nights with flagged changes and a 7-night summary
+- **Night timeline:** the night's sleep stages with heart rate overlaid, flagged measurements, and stage durations compared with the previous recorded night
 - **Temperature trend:** temperature deviation across nights with flagged nights marked
 - **Compare metrics:** two measurements across nights with a plain-language description of how they relate
+- **Compare participants:** a measurement compared with other participants' averages on matching dates
+- **Extras:** includes the known-change test, which measures how often the flag rules catch simulated changes. Add `?extras=off` to the dashboard URL to hide this tab for your visit.
 
 The sidebar also downloads a participant PDF report for a date range, and accepts an
 uploaded results CSV in the same format (try `frontend/sample_sleep_dashboard.csv`).
@@ -156,7 +159,7 @@ Each script runs from the repository root, for example
 `python scripts/build_change_detection_table.py` followed by
 `streamlit run frontend/app.py`. The script table above lists what each one writes.
 To save a trend chart for one participant:
-`python plot_metric_trend.py --participant par_1 --metric deep_sleep_min --window 7_days`.
+`python scripts/plot_metric_trend.py --participant par_1 --metric deep_sleep_min --window 7_days`.
 
 ## Testing and reproducing the results
 
@@ -296,7 +299,8 @@ as an awakening. These are coarse observed counts, not clinical arousal counts.
 
 An awakening is defined as a transition from a valid sleep stage
 (`light`, `deep`, or `rem`) to `awake` between consecutive 5-minute
-sleep-stage samples.
+sleep-stage samples. Stage labels are compared case-insensitively, so the
+uppercase `REM` label in aligned data is treated as `rem`.
 
 - Consecutive `awake` labels are treated as one awakening.
 - A single 5-minute awake period is retained as a short wake period.
@@ -305,6 +309,14 @@ sleep-stage samples.
 - If a sleep window begins in the `awake` state, that period contributes to
   total awake time but does not count as an awakening.
 - Total awake time is calculated as the number of `awake` epochs × 5 minutes.
+
+`scripts/explore_data.py` writes the nightly counts to
+`outputs/participant_nightly_awakening/nightly_awakenings.csv`.
+Run `python3 scripts/awakening_hr_windows.py` to write the corresponding
+pre-awakening heart-rate windows to `outputs/awakening_hr_windows_rem.csv`; both
+outputs use the same case-insensitive transition rule on the aligned epochs.
+The HR-window output includes `previous_sleep_stage` (`Light`, `Deep`, or
+`REM`) so awakenings can be analyzed by the sleep stage they followed.
 
 The available files contain a nightly temperature deviation, not absolute skin
 temperature or a temperature time series. Repeating this nightly measurement
@@ -398,6 +410,73 @@ The output is a model-ready labeled feature table, not a trained model or a
 validation result. For evaluation, split by participant (rather than randomly
 by night) if the goal is to estimate performance on previously unseen users.
 
+### Import Apple Health data locally
+
+Use the unzipped Apple Health `export.xml` and a dedicated output folder outside
+the repository. Both the XML and the generated CSVs contain personal data.
+
+```bash
+python3 scripts/import_apple_health.py ~/apple-health-local/export.xml \
+  --output-dir ~/apple-health-local/aligned
+```
+
+The importer writes `par_apple_aligned.csv` and `nightly_awakenings.csv`. The
+`date` is the local date of the final asleep interval's end, using its exported
+UTC offset. The aligned timestamps are UTC. The importer starts a new session
+after a gap of at least two hours and selects the session with the most
+observed sleep per local wake date.
+
+Core sleep maps to light sleep. Unspecified sleep counts toward total sleep
+with a blank stage label. When overlapping records agree that you were asleep
+but disagree on the stage, that time also counts toward total sleep with a blank
+stage label. If any observed sleep lacks a stage, the nightly light, deep, and
+REM totals are left blank so partial durations cannot trigger change flags.
+Sleep-versus-awake conflicts and uncovered intervals stay unknown.
+Awakening counts use adjacent, known five-minute sleep-to-awake states, including
+sleep with an unknown stage. Nightly durations come
+from the source intervals. Heart rate (bpm) and
+`heart_sdnn_ms` (milliseconds) average samples within each five-minute bin.
+`wrist_temperature_c` is the mean of available readings overlapping the sleep
+window, repeated as a nightly value. Oura RMSSD and `temperature_delta` fields
+stay blank for Apple data.
+
+Generate the Apple dashboard inputs and run Streamlit with the output directory
+configured explicitly:
+
+```bash
+export APPLE_HEALTH_OUTPUT_DIR="$HOME/apple-health-local/aligned"
+python3 scripts/nightly_sleep_features.py \
+  --aligned-dir "$APPLE_HEALTH_OUTPUT_DIR" \
+  --output "$APPLE_HEALTH_OUTPUT_DIR/nightly_sleep_features.csv"
+python3 scripts/build_change_detection_table.py \
+  --aligned-dir "$APPLE_HEALTH_OUTPUT_DIR" \
+  --awakening-file "$APPLE_HEALTH_OUTPUT_DIR/nightly_awakenings.csv" \
+  --output "$APPLE_HEALTH_OUTPUT_DIR/change_detection_results.csv"
+streamlit run frontend/app.py
+```
+
+On Windows PowerShell, use the following from the repository root after
+installing the dependencies and extracting `export.xml`:
+
+```powershell
+$env:APPLE_HEALTH_OUTPUT_DIR = Join-Path $HOME "apple-health-local/aligned"
+python scripts/import_apple_health.py (Join-Path $HOME "apple-health-local/export.xml") --output-dir "$env:APPLE_HEALTH_OUTPUT_DIR"
+python scripts/nightly_sleep_features.py --aligned-dir "$env:APPLE_HEALTH_OUTPUT_DIR" --output "$env:APPLE_HEALTH_OUTPUT_DIR/nightly_sleep_features.csv"
+python scripts/build_change_detection_table.py --aligned-dir "$env:APPLE_HEALTH_OUTPUT_DIR" --awakening-file "$env:APPLE_HEALTH_OUTPUT_DIR/nightly_awakenings.csv" --output "$env:APPLE_HEALTH_OUTPUT_DIR/change_detection_results.csv"
+python -m streamlit run frontend/app.py
+```
+
+In the sidebar, choose **Apple Health / Apple Watch** under **Data source**.
+**Oura / public dataset** is the default and runs without Apple files or settings.
+The aligned file supplies the timeline, and the nightly feature file supplies
+the nightly mean of populated HRV bins and the wrist temperature trend. Regenerate
+nightly features if you created them with an earlier version of the importer.
+Apple Watch models and recording settings may leave some metrics unavailable.
+Apple HRV uses SDNN and Oura HRV uses RMSSD. The dashboard displays Apple SDNN
+and absolute wrist temperature separately from the change-detection comparisons.
+Apple insights use the available change-detection metrics. AI is off by default
+and sends summary measurements to the configured provider only when enabled.
+
 ### Streamlit sleep dashboard
 
 `python3 run.py` builds the dashboard-ready table and starts the dashboard (see
@@ -419,8 +498,16 @@ now writes the same CSV after saving the workbook. The
 dashboard sidebar lets users select a participant, baseline window, and night,
 or upload another CSV in the same format. If the generated CSV is absent, the
 page falls back to `frontend/sample_sleep_dashboard.csv`.
-The dashboard tabs separate the overview, metric details, night timeline,
-temperature trend, and metric comparisons. The sidebar selections apply to all tabs.
+The dashboard tabs separate the overview, metric details, history, night timeline,
+temperature trend, metric comparisons, and participant comparisons.
+Metric cards use plain-language change statuses; the **Technical details and
+source notes** expander retains supplied rules, z-scores, and messages for all
+measurements. The temperature status and metric-comparison chart also keep
+their technical calculations in expandable details.
+
+The **History** tab shows one measurement across a date range, defaulting to
+the last 30 recorded nights up to the selected night. It marks flagged changes
+and summarizes the last 7 recorded nights up to the end of the range.
 
 The **Compare nightly metrics** section plots paired observations from all
 available nights for the selected participant and baseline window, using the
@@ -437,6 +524,37 @@ Its red diamonds mark temperature changes flagged by the selected window's
 rule; the shaded temperature band is a visual reference and is not
 necessarily that rule. The selected night's status and flag details appear
 above the chart.
+
+Under the **Night timeline**, the dashboard explains awake, light, deep, and
+REM labels and compares their recorded durations and total sleep with the
+previous recorded participant night, which may not be the previous calendar
+date. Missing values are not filled from older nights. Awake is not a sleep
+stage, and wearable stages are estimates. Stage durations vary with age and
+between nights; the dashboard does not present universal stage-duration targets.
+It cites the adult recommendation of at least seven hours of total sleep
+regularly, rather than assuming the participant's age or diagnosing a night.
+When AI insights are enabled and available, the timeline also shows checked
+AI-selected sleep and heart-rate observations and any relevant general habit
+ideas for the selected night. The chart and stage table still display measured
+data, not generated values. Habit ideas are not guaranteed to change a specific
+stage. If AI is unavailable or selects no relevant observation, the timeline
+explains that instead.
+
+The **Compare participants** tab compares the selected participant's nightly
+measurements with other participants in the current dashboard data source and
+baseline-window selection. Select a metric and a date range for the selected
+participant. The chart shows only dates on which both the selected participant
+and at least one other participant have the measurement; the peer value is the
+mean of the other participants on that date. The summary averages those paired
+nights equally. Peer counts and membership may vary by night. The data does not
+include age or gender, so peers are not demographically matched. Temperature
+deviation is excluded because it is relative to each person's own baseline.
+These comparisons are descriptive, not medical advice or evidence of causation.
+
+To save a single-participant metric trend chart, run for example
+`python3 scripts/plot_metric_trend.py --participant par_16 --metric sleeping_hr_avg_bpm --window 14_days`.
+It reads `outputs/change_detection_results.csv` and writes charts under
+`outputs/metric_trend_charts/` by default.
 
 The dashboard can export a participant PDF summary from the sidebar. Choose a
 participant, baseline window, and report date range, then select **Download
@@ -480,9 +598,17 @@ displays supplied statuses and does not recalculate baselines or thresholds.
 
 ## Optional AI Insights
 
-AI-generated insights are optional. Without an API key, the dashboard uses the rule-based summary.
+AI-generated insights are optional. The sidebar toggle controls the
+**What stood out** summary in the **Overview** tab. Its label says whether
+AI-assisted or standard feedback was shown; without a key or after a failure,
+the dashboard uses the standard summary. **Night timeline** reuses the same
+checked AI-selected sleep and heart-rate observations and any related habit
+ideas, without an additional AI request. Charts, participant comparisons, and
+change flags are not generated by AI.
 
-With the toggle on, `frontend/ai_insights.py` sends the night's computed results (no participant ID or dates) to the OpenAI API and asks for three kinds of feedback as structured JSON:
+With the toggle on and an API key, `frontend/ai_insights.py` sends the night's
+computed results and recent measurements (no participant ID or dates) to the
+configured AI provider and asks for three kinds of feedback as structured JSON:
 
 - **This night:** what stood out compared with the person's baseline, and which changes happened together.
 - **Recent nights:** how the night fits the previous 7 nights, when the app passes the participant's history.

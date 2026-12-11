@@ -63,6 +63,7 @@ class NightSummary:
 
     headline: str
     details: list[str] = field(default_factory=list)
+    timeline_details: list[str] = field(default_factory=list)
 
 
 def _number(value) -> float | None:
