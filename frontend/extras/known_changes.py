@@ -87,6 +87,7 @@ def show(selection) -> None:
     st.altair_chart(catch_chart(rows), use_container_width=True)
     st.caption(
         "Results for all participants together, compared with each person's previous 7 nights. "
+        "Nights that couldn't lose the full amount (for example 20 minutes of deep sleep can't lose 30) are left out. "
         "Sleep stages vary a lot from night to night, so smaller changes in them are easily missed. "
         "This shows how sensitive the flags are to changes we added ourselves, not how accurate they are in real life."
     )
