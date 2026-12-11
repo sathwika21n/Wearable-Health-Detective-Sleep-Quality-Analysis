@@ -299,7 +299,8 @@ as an awakening. These are coarse observed counts, not clinical arousal counts.
 
 An awakening is defined as a transition from a valid sleep stage
 (`light`, `deep`, or `rem`) to `awake` between consecutive 5-minute
-sleep-stage samples.
+sleep-stage samples. Stage labels are compared case-insensitively, so the
+uppercase `REM` label in aligned data is treated as `rem`.
 
 - Consecutive `awake` labels are treated as one awakening.
 - A single 5-minute awake period is retained as a short wake period.
@@ -308,6 +309,14 @@ sleep-stage samples.
 - If a sleep window begins in the `awake` state, that period contributes to
   total awake time but does not count as an awakening.
 - Total awake time is calculated as the number of `awake` epochs × 5 minutes.
+
+`scripts/explore_data.py` writes the nightly counts to
+`outputs/participant_nightly_awakening/nightly_awakenings.csv`.
+Run `python3 scripts/awakening_hr_windows.py` to write the corresponding
+pre-awakening heart-rate windows to `outputs/awakening_hr_windows_rem.csv`; both
+outputs use the same case-insensitive transition rule on the aligned epochs.
+The HR-window output includes `previous_sleep_stage` (`Light`, `Deep`, or
+`REM`) so awakenings can be analyzed by the sleep stage they followed.
 
 The available files contain a nightly temperature deviation, not absolute skin
 temperature or a temperature time series. Repeating this nightly measurement
@@ -400,6 +409,73 @@ evaluation and should not be passed as predictors by default.
 The output is a model-ready labeled feature table, not a trained model or a
 validation result. For evaluation, split by participant (rather than randomly
 by night) if the goal is to estimate performance on previously unseen users.
+
+### Import Apple Health data locally
+
+Use the unzipped Apple Health `export.xml` and a dedicated output folder outside
+the repository. Both the XML and the generated CSVs contain personal data.
+
+```bash
+python3 scripts/import_apple_health.py ~/apple-health-local/export.xml \
+  --output-dir ~/apple-health-local/aligned
+```
+
+The importer writes `par_apple_aligned.csv` and `nightly_awakenings.csv`. The
+`date` is the local date of the final asleep interval's end, using its exported
+UTC offset. The aligned timestamps are UTC. The importer starts a new session
+after a gap of at least two hours and selects the session with the most
+observed sleep per local wake date.
+
+Core sleep maps to light sleep. Unspecified sleep counts toward total sleep
+with a blank stage label. When overlapping records agree that you were asleep
+but disagree on the stage, that time also counts toward total sleep with a blank
+stage label. If any observed sleep lacks a stage, the nightly light, deep, and
+REM totals are left blank so partial durations cannot trigger change flags.
+Sleep-versus-awake conflicts and uncovered intervals stay unknown.
+Awakening counts use adjacent, known five-minute sleep-to-awake states, including
+sleep with an unknown stage. Nightly durations come
+from the source intervals. Heart rate (bpm) and
+`heart_sdnn_ms` (milliseconds) average samples within each five-minute bin.
+`wrist_temperature_c` is the mean of available readings overlapping the sleep
+window, repeated as a nightly value. Oura RMSSD and `temperature_delta` fields
+stay blank for Apple data.
+
+Generate the Apple dashboard inputs and run Streamlit with the output directory
+configured explicitly:
+
+```bash
+export APPLE_HEALTH_OUTPUT_DIR="$HOME/apple-health-local/aligned"
+python3 scripts/nightly_sleep_features.py \
+  --aligned-dir "$APPLE_HEALTH_OUTPUT_DIR" \
+  --output "$APPLE_HEALTH_OUTPUT_DIR/nightly_sleep_features.csv"
+python3 scripts/build_change_detection_table.py \
+  --aligned-dir "$APPLE_HEALTH_OUTPUT_DIR" \
+  --awakening-file "$APPLE_HEALTH_OUTPUT_DIR/nightly_awakenings.csv" \
+  --output "$APPLE_HEALTH_OUTPUT_DIR/change_detection_results.csv"
+streamlit run frontend/app.py
+```
+
+On Windows PowerShell, use the following from the repository root after
+installing the dependencies and extracting `export.xml`:
+
+```powershell
+$env:APPLE_HEALTH_OUTPUT_DIR = Join-Path $HOME "apple-health-local/aligned"
+python scripts/import_apple_health.py (Join-Path $HOME "apple-health-local/export.xml") --output-dir "$env:APPLE_HEALTH_OUTPUT_DIR"
+python scripts/nightly_sleep_features.py --aligned-dir "$env:APPLE_HEALTH_OUTPUT_DIR" --output "$env:APPLE_HEALTH_OUTPUT_DIR/nightly_sleep_features.csv"
+python scripts/build_change_detection_table.py --aligned-dir "$env:APPLE_HEALTH_OUTPUT_DIR" --awakening-file "$env:APPLE_HEALTH_OUTPUT_DIR/nightly_awakenings.csv" --output "$env:APPLE_HEALTH_OUTPUT_DIR/change_detection_results.csv"
+python -m streamlit run frontend/app.py
+```
+
+In the sidebar, choose **Apple Health / Apple Watch** under **Data source**.
+**Oura / public dataset** is the default and runs without Apple files or settings.
+The aligned file supplies the timeline, and the nightly feature file supplies
+the nightly mean of populated HRV bins and the wrist temperature trend. Regenerate
+nightly features if you created them with an earlier version of the importer.
+Apple Watch models and recording settings may leave some metrics unavailable.
+Apple HRV uses SDNN and Oura HRV uses RMSSD. The dashboard displays Apple SDNN
+and absolute wrist temperature separately from the change-detection comparisons.
+Apple insights use the available change-detection metrics. AI is off by default
+and sends summary measurements to the configured provider only when enabled.
 
 ### Streamlit sleep dashboard
 
