@@ -65,6 +65,7 @@ def test_dashboard_comparison_selects_metric_and_participant():
         "Compare metrics", "Compare participants",
     } <= tabs.keys()
     assert any("What stood out" in item.value for item in tabs["Overview"].markdown)
+    assert any("The night at a glance" in item.value for item in tabs["Overview"].markdown)
     assert any("Your last 7 nights" in item.value for item in tabs["History"].markdown)
     assert any("Changes to review" in item.value for item in tabs["Metric details"].markdown)
     assert any("Night timeline" in item.value for item in tabs["Night timeline"].markdown)
@@ -73,7 +74,7 @@ def test_dashboard_comparison_selects_metric_and_participant():
     assert any("Compare nightly metrics" in item.value for item in tabs["Compare metrics"].markdown)
     assert any("Compare with other participants" in item.value for item in tabs["Compare participants"].markdown)
     details = next(item for item in tabs["Metric details"].expander if item.label == "Technical details and source notes")
-    assert "Z-score" in details.dataframe[0].value.columns
+    assert {"Z-score", "Status", "Details"}.issubset(details.dataframe[0].value.columns)
     assert not any("Flag rule" in item.value for item in tabs["Metric details"].caption)
     comparison = next(widget for widget in app.selectbox if widget.label == "Choose two measurements to compare")
     comparison.select("Total sleep vs. temperature deviation").run(timeout=30)
